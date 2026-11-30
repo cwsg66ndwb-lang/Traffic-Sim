@@ -11,6 +11,8 @@ export interface ToolbarHandlers {
   onCompare(): void;
   onExport(): void;
   onImportFile(): void;
+  /** Called when the edit mode changes, so other tap handlers can stand down. */
+  onMode?(mode: Mode): void;
 }
 
 const CLASSES = ['residential', 'tertiary', 'secondary', 'primary'];
@@ -103,7 +105,7 @@ export function initToolbar(root: HTMLElement, map: MapLibreMap, editor: Editor,
   }
 
   const changed = () => { h.onChange(); selEdge = null; renderSheet(); };
-  const setMode = (m: Mode) => { mode = m; draft = []; selEdge = null; selNode = null; renderSheet(); };
+  const setMode = (m: Mode) => { mode = m; h.onMode?.(m); draft = []; selEdge = null; selNode = null; renderSheet(); };
 
   const wayEdge = () => (selEdge !== null ? editor.net.edges[selEdge] : undefined);
   const clampTiming = (k: 'green' | 'yellow', d: number) => {
@@ -184,6 +186,7 @@ export function initToolbar(root: HTMLElement, map: MapLibreMap, editor: Editor,
   renderSheet();
 
   return () => {
+    h.onMode?.('pan');
     map.off('click', onTap);
     (map.getSource('draft') as GeoJSONSource | undefined)?.setData(EMPTY);
     root.innerHTML = '';

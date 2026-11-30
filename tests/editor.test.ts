@@ -127,3 +127,26 @@ describe('scenario', () => {
     expect(d).toEqual({ avgSpeedKmh: 5, totalDelay: -40, completed: 2 });
   });
 });
+
+describe('scenario validation', () => {
+  const wrap = (ops: unknown[]) => JSON.stringify({ version: 1, area: 'a', ops, baseline: null });
+  it('rejects malformed op payloads', () => {
+    expect(parseScenario(wrap([{ type: 'addRoad', points: 'x', lanes: 1, speed: 30, oneway: false, highway: 'residential' }]))).toBeNull();
+    expect(parseScenario(wrap([{ type: 'addRoad', points: [[0, 0], [0, 1]], lanes: 'x', speed: 30, oneway: false, highway: 'residential' }]))).toBeNull();
+    expect(parseScenario(wrap([{ type: 'deleteRoad' }]))).toBeNull();
+    expect(parseScenario(wrap([{ type: 'setControl', nodeId: 1, control: 'bogus' }]))).toBeNull();
+    expect(parseScenario(wrap([{ type: 'setTiming', timing: { green: 0, yellow: 3, allRed: 1 } }]))).toBeNull();
+  });
+  it('accepts well-formed ops', () => {
+    const ok = [{ type: 'addRoad', points: [[-75, 40], [-75, 40.001]], lanes: 2, speed: 30, oneway: false, highway: 'residential' }, { type: 'setRoad', wayId: 100, lanes: 2 }];
+    expect(parseScenario(wrap(ok))?.ops.length).toBe(2);
+  });
+  it('Editor.load leaves state unchanged when replay throws', () => {
+    const ed = mk();
+    ed.apply({ type: 'deleteRoad', wayId: 100 });
+    const bad: any = { type: 'addRoad', points: null, lanes: 1, speed: 30, oneway: false, highway: 'residential' };
+    expect(() => ed.load([bad])).toThrow();
+    expect(ed.log.length).toBe(1);
+    expect(ed.log[0].type).toBe('deleteRoad');
+  });
+});

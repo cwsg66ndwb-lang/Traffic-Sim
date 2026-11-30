@@ -8,8 +8,12 @@ export interface ControlHandlers {
 
 const SPEEDS = [1, 2, 4, 8];
 
+/** Control settings that survive a sim rebuild (for example after an edit). */
+export interface ControlState { paused: boolean; speedIndex: number; level: number; mode: OverlayMode; showVehicles: boolean }
+export const initialControlState = (): ControlState => ({ paused: true, speedIndex: 0, level: 1, mode: 'congestion', showVehicles: true });
+
 /** Touch-friendly simulation control panel and stats readout. */
-export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers): { updateStats(): void } {
+export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers, st: ControlState = initialControlState()): { updateStats(): void } {
   root.innerHTML = `
     <div class="row">
       <button id="play" aria-label="Play or pause">&#9654;</button>
@@ -23,23 +27,29 @@ export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers): {
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>('#' + id)!;
   const play = $('play'), speed = $('speed'), overlay = $('overlay'), veh = $('veh');
   const level = $<HTMLInputElement>('level');
-  let mode: OverlayMode = 'congestion';
-  let showVeh = true;
-  let si = 0;
 
   const syncPlay = () => { play.innerHTML = sim.paused ? '&#9654;' : '&#10074;&#10074;'; };
-  sim.setPaused(true);
+  sim.setPaused(st.paused);
+  sim.setSpeed(SPEEDS[st.speedIndex]);
+  sim.setLevel(st.level);
+  speed.textContent = `${SPEEDS[st.speedIndex]}x`;
+  level.value = String(st.level);
+  $('levelv').textContent = `${st.level.toFixed(1)}x`;
+  overlay.textContent = st.mode === 'congestion' ? 'Congestion' : 'Volume';
+  veh.style.opacity = st.showVehicles ? '1' : '0.5';
+  h.onOverlay(st.mode);
+  h.onToggleVehicles(st.showVehicles);
   syncPlay();
-  play.addEventListener('click', () => { sim.setPaused(!sim.paused); syncPlay(); });
-  speed.addEventListener('click', () => { si = (si + 1) % SPEEDS.length; sim.setSpeed(SPEEDS[si]); speed.textContent = `${SPEEDS[si]}x`; });
-  $('reset').addEventListener('click', () => { sim.reset(); sim.setPaused(true); syncPlay(); updateStats(); });
+  play.addEventListener('click', () => { sim.setPaused(!sim.paused); st.paused = sim.paused; syncPlay(); });
+  speed.addEventListener('click', () => { st.speedIndex = (st.speedIndex + 1) % SPEEDS.length; sim.setSpeed(SPEEDS[st.speedIndex]); speed.textContent = `${SPEEDS[st.speedIndex]}x`; });
+  $('reset').addEventListener('click', () => { sim.reset(); sim.setPaused(true); st.paused = true; syncPlay(); updateStats(); });
   overlay.addEventListener('click', () => {
-    mode = mode === 'congestion' ? 'volume' : 'congestion';
-    overlay.textContent = mode === 'congestion' ? 'Congestion' : 'Volume';
-    h.onOverlay(mode);
+    st.mode = st.mode === 'congestion' ? 'volume' : 'congestion';
+    overlay.textContent = st.mode === 'congestion' ? 'Congestion' : 'Volume';
+    h.onOverlay(st.mode);
   });
-  veh.addEventListener('click', () => { showVeh = !showVeh; veh.style.opacity = showVeh ? '1' : '0.5'; h.onToggleVehicles(showVeh); });
-  level.addEventListener('input', () => { const l = parseFloat(level.value); sim.setLevel(l); $('levelv').textContent = `${l.toFixed(1)}x`; });
+  veh.addEventListener('click', () => { st.showVehicles = !st.showVehicles; veh.style.opacity = st.showVehicles ? '1' : '0.5'; h.onToggleVehicles(st.showVehicles); });
+  level.addEventListener('input', () => { const l = parseFloat(level.value); sim.setLevel(l); st.level = l; $('levelv').textContent = `${l.toFixed(1)}x`; });
 
   function updateStats(): void {
     const s = sim.stats();

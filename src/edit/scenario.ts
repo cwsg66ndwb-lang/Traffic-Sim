@@ -35,7 +35,7 @@ export const compareRuns = (base: RunResult, now: RunResult): Delta => ({
 
 export function formatDelta(d: Delta): string {
   const sign = (v: number, digits: number) => (v >= 0 ? '+' : '') + v.toFixed(digits);
-  return `Avg speed ${sign(d.avgSpeedKmh, 1)} km/h, total delay ${sign(d.totalDelay / 60, 1)} min, trips ${sign(d.completed, 0)}`;
+  return `(fixed seed, completed trips only) Avg speed ${sign(d.avgSpeedKmh, 1)} km/h, total delay ${sign(d.totalDelay / 60, 1)} min, trips ${sign(d.completed, 0)}`;
 }
 
 /** Storage key for an area, from a bbox rounded to about 100 m. */
@@ -53,6 +53,26 @@ export function loadScenario(store: Pick<Storage, 'getItem'>, area: string): Sce
   return raw ? parseScenario(raw) : null;
 }
 
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const optNum = (v: unknown) => v === undefined || num(v);
+const validPoint = (p: unknown) => Array.isArray(p) && p.length >= 2 && num(p[0]) && num(p[1]) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
+
+/** Check an op's type and the fields its type needs. */
+export function validOp(o: any): boolean {
+  if (!o || typeof o !== 'object' || !OP_TYPES.has(o.type)) return false;
+  switch (o.type) {
+    case 'addRoad':
+      return Array.isArray(o.points) && o.points.length >= 2 && o.points.every(validPoint) && num(o.lanes) && num(o.speed) &&
+        typeof o.oneway === 'boolean' && typeof o.highway === 'string';
+    case 'setRoad': return num(o.wayId) && optNum(o.lanes) && optNum(o.speed);
+    case 'deleteRoad': return num(o.wayId);
+    case 'setControl': return num(o.nodeId) && ['none', 'stop', 'signal', 'roundabout'].includes(o.control);
+    case 'setTiming': return !!o.timing && num(o.timing.green) && num(o.timing.yellow) && num(o.timing.allRed) &&
+      o.timing.green > 0 && o.timing.yellow >= 0 && o.timing.allRed >= 0;
+  }
+  return false;
+}
+
 const OP_TYPES = new Set(['addRoad', 'setRoad', 'deleteRoad', 'setControl', 'setTiming']);
 
 /** Parse and validate scenario JSON (from storage or a user file). Returns null if invalid. */
@@ -60,7 +80,7 @@ export function parseScenario(text: string): Scenario | null {
   try {
     const s = JSON.parse(text);
     if (!s || s.version !== 1 || typeof s.area !== 'string' || !Array.isArray(s.ops)) return null;
-    if (!s.ops.every((o: any) => o && OP_TYPES.has(o.type))) return null;
+    if (!s.ops.every(validOp)) return null;
     return { version: 1, area: s.area, ops: s.ops, baseline: s.baseline ?? null };
   } catch {
     return null;

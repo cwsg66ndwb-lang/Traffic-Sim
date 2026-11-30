@@ -197,9 +197,17 @@ export class Editor {
 
   /** Replace the edit log (for example when loading a saved scenario) and rebuild. */
   load(ops: EditOp[]): void {
+    const prev = { ops: this.ops, redo: this.redoStack };
     this.ops = ops.slice();
     this.redoStack = [];
-    this.replay();
+    try {
+      this.replay();
+    } catch (e) {
+      this.ops = prev.ops;
+      this.redoStack = prev.redo;
+      this.replay();
+      throw e;
+    }
   }
 
   private replay(): void {

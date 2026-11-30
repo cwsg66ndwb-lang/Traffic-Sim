@@ -5,7 +5,7 @@ import { buildNetwork, type Network } from './data/network';
 import { Sim } from './sim/sim';
 import { VehicleLayer } from './map/vehicles';
 import { RoadOverlay } from './map/overlay';
-import { initControls } from './ui/controls';
+import { initControls, initialControlState } from './ui/controls';
 import { initToolbar } from './ui/toolbar';
 import { Editor } from './edit/editor';
 import {
@@ -17,7 +17,9 @@ const statusEl = document.getElementById('status')!;
 const setStatus = (s: string) => { statusEl.textContent = s; };
 
 const map = createMap('map');
-initSearch(map, setStatus);
+let editMode = 'pan';
+initSearch(map, setStatus, () => editMode === 'pan');
+const controlState = initialControlState();
 
 let stopLoop: (() => void) | null = null;
 const vehicleLayer = new VehicleLayer(map);
@@ -37,7 +39,7 @@ function startSim(net: Network): void {
   const ui = initControls(panel, sim, {
     onOverlay: (m) => { overlay.setMode(m); overlay.update(sim); },
     onToggleVehicles: (s) => { vehicleLayer.visible = s; },
-  });
+  }, controlState);
   let last = performance.now(), sinceUi = 0, raf = 0;
   const frame = (now: number) => {
     const dt = Math.min(0.1, (now - last) / 1000);
@@ -91,7 +93,7 @@ function importScenarioFile(): void {
     if (!file || !editor) return;
     const sc = parseScenario(await file.text());
     if (!sc) { setStatus('Not a valid scenario file.'); return; }
-    editor.load(sc.ops);
+    try { editor.load(sc.ops); } catch (e) { setStatus('Scenario could not be applied: ' + (e as Error).message); return; }
     baseline = sc.baseline;
     applyEdits();
     setStatus(`Loaded scenario with ${sc.ops.length} edits.${sc.area !== area ? ' Note: it was saved for a different area.' : ''}`);
@@ -105,27 +107,29 @@ function startEditing(net: Network, bbox: ReturnType<typeof getBBox>): void {
   editor = new Editor(net);
   const saved = loadScenario(localStorage, area);
   baseline = saved?.baseline ?? null;
-  if (saved) editor.load(saved.ops);
+  let restored = saved;
+  if (saved) { try { editor.load(saved.ops); } catch { restored = null; baseline = null; } }
   drawNetwork(map, editor.net);
   startSim(editor.net);
   destroyToolbar = initToolbar(document.getElementById('toolbar')!, map, editor, {
     onChange: applyEdits,
     onBaseline: () => runAsync('Running baseline...', () => {
-      baseline = runScenario(editor!.net, { timing: editor!.timing });
+      baseline = runScenario(editor!.net, { timing: editor!.timing, level: controlState.level });
       persist();
       setStatus(`Baseline saved: avg ${baseline.avgSpeedKmh.toFixed(1)} km/h, delay ${(baseline.totalDelay / 60).toFixed(1)} min.`);
     }),
     onCompare: () => {
       if (!baseline) { setStatus('Tap Baseline first, then edit, then Compare.'); return; }
       runAsync('Running comparison...', () => {
-        const now = runScenario(editor!.net, { timing: editor!.timing });
+        const now = runScenario(editor!.net, { timing: editor!.timing, level: controlState.level });
         setStatus(formatDelta(compareRuns(baseline!, now)));
       });
     },
+    onMode: (m) => { editMode = m; },
     onExport: exportScenario,
     onImportFile: importScenarioFile,
   });
-  if (saved) setStatus(`Restored ${saved.ops.length} saved edits for this area.`);
+  if (restored) setStatus(`Restored ${restored.ops.length} saved edits for this area.`);
 }
 
 document.getElementById('import')!.addEventListener('click', async () => {
@@ -136,7 +140,7 @@ document.getElementById('import')!.addEventListener('click', async () => {
     const net = buildNetwork(data);
     const draw = () => startEditing(net, bbox);
     if (map.isStyleLoaded()) draw(); else map.once('load', draw);
-    setStatus(`Imported ${net.nodes.size} nodes, ${net.edges.length} road segments.`);
+    setStatus(`Imported ${net.nodes.size} nodes, ${net.edges.length} road segments. Traffic volumes are modeled from road class, not measured.`);
   } catch (e) {
     setStatus((e as Error).message);
   }
