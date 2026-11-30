@@ -1,7 +1,7 @@
 {
  "id": "FEAT-002",
  "type": "feat",
- "status": "pending",
+ "status": "completed",
  "description": "Per-vehicle simulation with demand and green/yellow/red congestion and volume overlays. Depends on FEAT-001 network graph.",
  "steps": [
   "src/sim/idm.ts: Intelligent Driver Model car-following. src/sim/lanes.ts: simple MOBIL-style lane change. Unit tests for gap/braking behavior.",
@@ -20,5 +20,5 @@
  ],
  "verification": ["npm test", "npm run build"],
  "blocked_reason": null,
- "findings": ""
+ "findings": "Sim core in src/sim (idm, lanes, intersections, demand, routing, graph, metrics, sim, rng, types). Routing is Dijkstra in routing.ts. Signals: 2-phase fixed time, approach groups by bearing. 26 tests pass, build ok (chunk size warning only). Re-importing adds extra map move listeners (minor). Same-lane overlap is guaranteed; cross-path conflicts inside uncontrolled intersections are not modeled."
 }

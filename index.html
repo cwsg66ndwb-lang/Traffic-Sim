@@ -19,6 +19,11 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #results{position:absolute;top:calc(env(safe-area-inset-top) + 62px);left:8px;right:8px;background:#fff;border-radius:10px;z-index:2;max-height:40vh;overflow:auto}
 #results div{padding:14px 12px;border-bottom:1px solid #eee;font-size:15px}
 #status{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 8px);left:8px;right:8px;z-index:2;color:#fff;background:#000a;border-radius:10px;padding:10px;font-size:14px}
+#controls{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 64px);left:8px;right:8px;z-index:2;background:#000b;border-radius:12px;padding:8px;color:#fff;font-size:14px;display:none}
+#controls .row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+#controls button{flex:1;min-height:44px;min-width:44px;font-size:15px;border-radius:10px;border:0;background:#2d6cdf;color:#fff}
+#controls input[type=range]{flex:1;min-height:44px}
+#controls .stats{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -30,6 +35,7 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 <button id="import">Import</button>
 </div>
 <div id="results" hidden></div>
+<div id="controls"></div>
 <div id="status">Search a town, then tap Import to load roads.</div>
 <script type="module" src="/src/main.ts"></script>
 </body>
