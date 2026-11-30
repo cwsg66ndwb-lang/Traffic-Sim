@@ -1,0 +1,16 @@
+{
+ "project_type": "Greenfield iPhone-friendly PWA traffic simulator game (Vite + TypeScript + MapLibre GL + OSM)",
+ "language": "TypeScript",
+ "build_system": "npm + Vite",
+ "test_framework": "vitest (unit tests for pure simulation and OSM parsing modules)",
+ "build_command": "npm run build",
+ "test_command": "npm test",
+ "verification_instructions": "npm install; npm test; npm run build (tsc + vite build). Overpass network calls are isolated behind a module so tests use a fixture JSON.",
+ "snapshot_or_generated_files": null,
+ "setup_instructions": "git init in /projects/sandbox, npm init, install vite typescript maplibre-gl vitest vite-plugin-pwa",
+ "environment_constraints": "Node 22, npm, git available. npm registry reachable. No iPhone/browser in sandbox, so UI verified via build and unit tests only. Overpass API returns HTTP 406 to requests without a User-Agent; tests must not depend on live network.",
+ "contribution_requirements": "Commit locally, do not push. No em dashes in docs.",
+ "key_patterns": "Pure simulation core in src/sim (no DOM) so it is testable; map/render in src/map; UI in src/ui; data in src/data. Touch-first UI, large tap targets, viewport-fit=cover.",
+ "relevant_files": ["package.json","index.html","vite.config.ts","src/main.ts","src/data/overpass.ts","src/data/network.ts","src/sim/*.ts","src/map/*.ts","src/ui/*.ts","README.md"],
+ "directory_structure": "src/data (OSM fetch+graph), src/sim (vehicles, IDM, intersections, metrics), src/map (MapLibre layers, canvas vehicle overlay), src/ui (toolbar, search, panels), src/edit, tests/, public/ (manifest, icons)"
+}

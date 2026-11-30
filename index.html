@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#182030" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<title>Traffic Sim</title>
+<style>
+html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,system-ui,sans-serif;overscroll-behavior:none}
+#map{position:absolute;inset:0}
+#topbar{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:8px;right:8px;display:flex;gap:6px;z-index:2}
+#topbar input{flex:1;min-width:0;font-size:16px;padding:12px;border-radius:10px;border:0}
+#topbar button{font-size:16px;min-width:48px;min-height:44px;border-radius:10px;border:0;background:#2ecc71;color:#10202a}
+#results{position:absolute;top:calc(env(safe-area-inset-top) + 62px);left:8px;right:8px;background:#fff;border-radius:10px;z-index:2;max-height:40vh;overflow:auto}
+#results div{padding:14px 12px;border-bottom:1px solid #eee;font-size:15px}
+#status{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 8px);left:8px;right:8px;z-index:2;color:#fff;background:#000a;border-radius:10px;padding:10px;font-size:14px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="topbar">
+<input id="q" type="search" placeholder="Search a town" autocomplete="off" />
+<button id="go">Go</button>
+<button id="loc" aria-label="Use my location">&#9678;</button>
+<button id="import">Import</button>
+</div>
+<div id="results" hidden></div>
+<div id="status">Search a town, then tap Import to load roads.</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

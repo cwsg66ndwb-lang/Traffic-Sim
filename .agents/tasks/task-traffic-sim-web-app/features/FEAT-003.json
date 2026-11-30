@@ -1,0 +1,24 @@
+{
+ "id": "FEAT-003",
+ "type": "feat",
+ "status": "pending",
+ "description": "Road and intersection editing, re-run and compare, README. Transit is documented as a later phase only.",
+ "steps": [
+  "src/edit/editor.ts: command model with undo/redo: add road (tap points, lanes, speed, oneway), change lanes/speed on a selected road, delete road, change intersection control (none, stop, signal, roundabout) and signal timings.",
+  "src/ui/toolbar.ts: bottom toolbar modes (Pan, Road, Select, Intersection) with a bottom-sheet property panel for iPhone; snap new roads to existing nodes and split edges at junctions.",
+  "Apply edits to the graph and rebuild routing; Compare: store baseline metrics and show delta (avg speed, total delay) after re-running.",
+  "Persist edits and scenario in localStorage per area; export/import JSON.",
+  "Tests for editor: split edge, undo/redo, graph consistency after edits, routing uses a new road.",
+  "README.md: run (npm run dev -- --host for iPhone on LAN), build, deploy as static HTTPS site, add to home screen steps, data sources and why not Google/Apple/Waze, roadmap (transit, DOT count import, calibration). No em dashes.",
+  "Commit all work locally on main (do not push)."
+ ],
+ "acceptance_criteria": [
+  "npm test passes including editor tests",
+  "npm run build succeeds",
+  "README documents run, build and iPhone install",
+  "Work committed in git"
+ ],
+ "verification": ["npm test", "npm run build", "git status is clean"],
+ "blocked_reason": null,
+ "findings": ""
+}
