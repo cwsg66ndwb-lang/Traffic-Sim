@@ -48,6 +48,11 @@ export function sunTimes(lat: number, doy: number): { sunrise: number; sunset: n
 }
 
 /** Light at a clock hour (any real number, wrapped to 0..24) with 30 minutes of twilight around the night. */
+/** Hour of day (0 to 24) shown by a clock reading in seconds. Used to carry the live clock across a sim rebuild. */
+export function hourOfClock(clockSeconds: number): number {
+  return (((clockSeconds / 3600) % 24) + 24) % 24;
+}
+
 export function lightAt(clockHour: number, lat: number, doy: number): Light {
   const h = ((clockHour % 24) + 24) % 24;
   const { sunrise, sunset } = sunTimes(lat, doy);
@@ -386,7 +391,10 @@ export function describeEnvironment(model: EnvironmentModel): DescribedSection[]
     hourRows.push({ label: `Relative risk at safest hour (${name})`, value: m[low(m)], unit: 'x', tag: 'assumed' });
   }
   out.push({ title: model.measured ? 'Time of day (crash counts measured, volume assumed)' : 'Time of day (no crash data, placeholder profile assumed)', rows: hourRows });
-  out.push({ title: 'Sun and clock', rows: [{ label: 'Sunrise and sunset are local solar time. Longitude (about 45 min in standard time) and daylight saving (up to 1 h more) are not applied, so "dark" can lead the recorded clock hours by that much', value: 0, unit: 'h applied', tag: 'assumed' }] });
+  out.push({ title: 'Sun and clock (sunrise and sunset are local solar time, not applied to the clock)', rows: [
+    { label: 'Longitude lag of solar time behind standard time, not applied', value: 45, unit: 'min', tag: 'assumed' },
+    { label: 'Daylight saving shift, not applied, so "dark" can lead the recorded clock hours', value: 60, unit: 'min', tag: 'assumed' },
+  ] });
   const vol: DescribedValue[] = ASSUMED_HOURLY_VOLUME.map((v, h) => ({ label: `Traffic volume share at ${String(h).padStart(2, '0')}:00`, value: v * 100, unit: '%', tag: 'assumed' as Tag }));
   out.push({ title: 'Assumed hourly traffic volume', rows: vol });
   for (const w of WEATHERS) {

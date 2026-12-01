@@ -276,3 +276,33 @@ describe('predictFlow when a new road joins mid-way along an existing road', () 
     expect(noEdit.vehOnNew).toBe(0);
   });
 });
+
+describe('predictFlow split twice and one-way cases', () => {
+  const mid = (a: LngLat, b: LngLat, f = 0.5): LngLat => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+
+  it('a road cut twice by two new roads keeps every piece matched to its parent', () => {
+    const before = uNet();
+    let after = edit(before, addRoad([mid(U[2], U[3], 0.3), mid(U[4], U[5], 0.5)]));
+    const second = cloneNetwork(after); // fresh ids so the two new roads do not collide
+    applyOp(second, addRoad([mid(U[2], U[3], 0.7), mid(U[1], U[2], 0.5)]), { nextNode: -10, nextWay: -10 }, state());
+    after = second;
+    expect(after.edges.filter((e) => e.wayId === 2).length).toBeGreaterThan(4); // way 2 cut into three pieces per direction
+    const p = predictFlow(before, after, { pairs: 200 });
+    expect(p.newEdges.length).toBe(4);
+    expect(p.newEdges.every((id) => /^-\d+:/.test(id))).toBe(true);
+    expect(p.removedEdges).toEqual([]);
+    expect(p.vehOnNew).toBeLessThanOrEqual(p.demandVehPerHour);
+  });
+
+  it('a one-way road is matched only in its own direction', () => {
+    const before = uNet();
+    const oneWay = cloneNetwork(before);
+    oneWay.edges = oneWay.edges.filter((e) => !(e.wayId === 3 && e.from === 4)); // 3 to 4 only
+    const after = edit(oneWay, addRoad([mid(U[3], U[4]), [-86.2995, 36.225]]));
+    const p = predictFlow(oneWay, after, { pairs: 200 });
+    expect(p.removedEdges).toEqual([]);
+    expect(p.newEdges.every((id) => id.startsWith('-1:'))).toBe(true);
+    expect(p.newEdges.length).toBe(2);
+    expect(Object.keys(p.delta).some((id) => id.includes('3:4>3'))).toBe(false);
+  });
+});

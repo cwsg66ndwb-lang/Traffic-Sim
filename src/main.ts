@@ -13,7 +13,7 @@ import { buildGraph, type Graph } from './sim/graph';
 import { CrashMarkers } from './map/crashes';
 import { Ambient } from './map/ambient';
 import { initProblems, multiplierColor } from './ui/problems';
-import { buildEnvironmentModel, dayOfYear, Environment, type EnvironmentModel } from './sim/environment';
+import { buildEnvironmentModel, dayOfYear, Environment, hourOfClock, type EnvironmentModel } from './sim/environment';
 import { CRASH_SCALES, crashLoadSummary, crashCompareNote, describeEditEffects } from './ui/crashtext';
 import { fetchTdotCounts, parseCountsFile, type CountSegment } from './data/tdot';
 import type { BBox } from './data/overpass';
@@ -133,7 +133,7 @@ let countsAbort: AbortController | null = null;
 // Identifies the counts and calibration behind the saved baseline. null means unknown (restored or imported).
 let baselineSig: string | null = null;
 const demandSig = () => `${countSegments?.length ?? 0}|${calib?.baseVehPerHour ?? 0}|${crashData?.length ?? 0}|${crashScale()}|${envSig()}`;
-const envSig = () => `${controlState.clockHour}|${controlState.weather}|${controlState.timeVolume}|${controlState.riskEffects}`;
+const envSig = () => `${controlState.scenarioHour}|${controlState.weather}|${controlState.timeVolume}|${controlState.riskEffects}`;
 
 // Crash state. Records are kept as downloaded. Base rates are computed once on the ORIGINAL imported
 // network (editor.baseNet) and adjusted for edits (CMFs) each time the sim is rebuilt.
@@ -168,7 +168,7 @@ function crashFor(net: Network, graph: Graph): { model: CrashModel; perYear: num
 /** Crash options for runScenario (Baseline and Compare). */
 function crashRunOpts(net: Network) {
   const c = crashFor(net, buildGraph(net));
-  return { ...(c ? { crashModel: c.model, frequencyScale: crashScale(), crashesPerYear: c.perYear } : {}), ...(currentEnv ? { environment: currentEnv } : {}) };
+  return { ...(c ? { crashModel: c.model, frequencyScale: crashScale(), crashesPerYear: c.perYear } : {}), ...(currentEnv ? { environment: new Environment(environmentModel(), { startHour: controlState.scenarioHour, weather: controlState.weather, timeVolume: controlState.timeVolume, riskEffects: controlState.riskEffects }) } : {}) };
 }
 let calib: { baseVehPerHour: number; nodeBias: Map<number, number> } | null = null;
 
@@ -189,7 +189,7 @@ function startSim(net: Network): void {
   stopLoop?.();
   rematchCounts(net);
   // Keep the displayed clock across edits: the stored start hour is the hour at sim time 0 of the OLD sim.
-  if (currentSim && currentEnv) controlState.clockHour = (((currentEnv.clockAt(currentSim.t) / 3600) % 24) + 24) % 24;
+  if (currentSim && currentEnv) controlState.clockHour = hourOfClock(currentEnv.clockAt(currentSim.t));
   const sim = new Sim(net, demandOpts());
   const crash = crashFor(net, sim.graph);
   if (crash) sim.crashModel = crash.model;

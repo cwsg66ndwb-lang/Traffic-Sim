@@ -23,8 +23,8 @@ export type CrashAction = 'tdot' | 'file' | 'markers' | 'clear';
 const SPEEDS = [1, 2, 4, 8, 16, 32];
 
 /** Control settings that survive a sim rebuild (for example after an edit). */
-export interface ControlState { paused: boolean; speedIndex: number; level: number; mode: OverlayMode; showVehicles: boolean; showCounts: boolean; showCrashes: boolean; showCrashMarkers: boolean; crashScaleIndex: number; showEnv: boolean; clockHour: number; weather: Weather | 'auto'; timeVolume: boolean; riskEffects: boolean }
-export const initialControlState = (): ControlState => ({ paused: true, speedIndex: 0, level: 1, mode: 'congestion', showVehicles: true, showCounts: false, showCrashes: false, showCrashMarkers: true, crashScaleIndex: 0, showEnv: false, clockHour: 12, weather: 'clear', timeVolume: false, riskEffects: true });
+export interface ControlState { paused: boolean; speedIndex: number; level: number; mode: OverlayMode; showVehicles: boolean; showCounts: boolean; showCrashes: boolean; showCrashMarkers: boolean; crashScaleIndex: number; showEnv: boolean; clockHour: number; scenarioHour: number; weather: Weather | 'auto'; timeVolume: boolean; riskEffects: boolean }
+export const initialControlState = (): ControlState => ({ paused: true, speedIndex: 0, level: 1, mode: 'congestion', showVehicles: true, showCounts: false, showCrashes: false, showCrashMarkers: true, crashScaleIndex: 0, showEnv: false, clockHour: 12, scenarioHour: 12, weather: 'clear', timeVolume: false, riskEffects: true });
 
 /** Touch-friendly simulation control panel and stats readout. */
 export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers, st: ControlState = initialControlState()): { updateStats(): void } {
@@ -140,6 +140,7 @@ export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers, st
     // The slider sets the clock now. The start hour kept in ControlState is that hour minus elapsed sim time.
     const hr = parseFloat(clockEl.value);
     st.clockHour = (((hr - sim.t / 3600) % 24) + 24) % 24;
+    st.scenarioHour = hr; // Baseline and Compare always start at the hour the user chose
     applyEnv(); updateStats(); h.onEnvironment?.();
   });
   weatherEl.addEventListener('change', () => { st.weather = weatherEl.value as Weather | 'auto'; applyEnv(); updateStats(); h.onEnvironment?.(); });

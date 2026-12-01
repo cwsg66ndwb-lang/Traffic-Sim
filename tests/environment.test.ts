@@ -6,7 +6,7 @@ import type { OverpassResponse } from '../src/data/overpass';
 import { featuresToCrashes, normalizeLight, normalizeWeather, type CrashRecord } from '../src/data/crashes';
 import {
   ambientLook, ASSUMED_HOURLY_VOLUME, buildEnvironmentModel, crashMultipliers, dayOfYear, deriveHourlyRisk, deriveWeatherRisk,
-  describeEnvironment, Environment, formatClock, lightAt, neutralEnvironmentModel, sunTimes, WeatherSpells, WEATHERS,
+  describeEnvironment, Environment, formatClock, hourOfClock, lightAt, neutralEnvironmentModel, sunTimes, WeatherSpells, WEATHERS,
 } from '../src/sim/environment';
 import { Sim } from '../src/sim/sim';
 import { buildGraph } from '../src/sim/graph';
@@ -385,5 +385,21 @@ describe('rankProblemNodes', () => {
     const buildG = buildGraph(net); expect(buildG.edges.length).toBe(net.edges.length);
     const m = buildCrashModel(buildG, net, rates);
     expect(m.nodeProb.length).toBe(net.edges.length);
+  });
+});
+
+describe('hourOfClock', () => {
+  it('wraps the clock reading into 0 to 24 hours', () => {
+    expect(hourOfClock(12 * 3600)).toBe(12);
+    expect(hourOfClock(25.5 * 3600)).toBeCloseTo(1.5, 9);
+    expect(hourOfClock(-3600)).toBe(23);
+  });
+  it('carries a live clock into a rebuilt Environment without moving the scenario start', () => {
+    const scenarioStart = 12;
+    const live = new Environment(neutralEnvironmentModel(), { startHour: scenarioStart });
+    const carried = hourOfClock(live.clockAt(600));
+    const rebuilt = new Environment(neutralEnvironmentModel(), { startHour: carried });
+    expect(rebuilt.clockAt(0)).toBeCloseTo(live.clockAt(600), 6);
+    expect(live.startHour).toBe(scenarioStart);
   });
 });
