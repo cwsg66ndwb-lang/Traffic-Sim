@@ -1,7 +1,7 @@
 {
  "id": "FEAT-003",
  "type": "feat",
- "status": "pending",
+ "status": "completed",
  "description": "Road and intersection editing, re-run and compare, README. Transit is documented as a later phase only.",
  "steps": [
   "src/edit/editor.ts: command model with undo/redo: add road (tap points, lanes, speed, oneway), change lanes/speed on a selected road, delete road, change intersection control (none, stop, signal, roundabout) and signal timings.",
@@ -18,7 +18,11 @@
   "README documents run, build and iPhone install",
   "Work committed in git"
  ],
- "verification": ["npm test", "npm run build", "git status is clean"],
+ "verification": [
+  "npm test",
+  "npm run build",
+  "git status is clean"
+ ],
  "blocked_reason": null,
- "findings": ""
+ "findings": "Editor is an op log (addRoad, setRoad, deleteRoad, setControl, setTiming) replayed on a clone of the base network for undo/redo and saved scenarios. setRoad/deleteRoad act on whole OSM way. Roundabout = node.roundabout true + control yield. Edits restart the sim (new Sim). Compare runs headless 300 s sim (runScenario). Scenarios saved in localStorage key trafficsim:scenario:<bbox rounded 3 dp>. Fixed map move listener leak in startSim. README created (none existed). npm test 35 pass, build OK. UI untested in browser."
 }

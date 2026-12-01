@@ -36,7 +36,6 @@ export async function fetchRoads(b: BBox, signal?: AbortSignal): Promise<Overpas
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/x-www-form-urlencoded',
-        'X-Requested-With': 'traffic-sim-web-app',
       },
       body: 'data=' + encodeURIComponent(buildQuery(b)),
     });

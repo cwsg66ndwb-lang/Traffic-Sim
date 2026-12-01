@@ -9,7 +9,7 @@ export async function searchPlaces(q: string): Promise<Place[]> {
   return (await res.json()) as Place[];
 }
 
-export function initSearch(map: MapLibreMap, setStatus: (s: string) => void): void {
+export function initSearch(map: MapLibreMap, setStatus: (s: string) => void, canPick: () => boolean = () => true): void {
   const q = document.getElementById('q') as HTMLInputElement;
   const results = document.getElementById('results') as HTMLElement;
 
@@ -54,6 +54,7 @@ export function initSearch(map: MapLibreMap, setStatus: (s: string) => void): vo
 
   // Tap-to-pick: center the map on the tapped point.
   map.on('click', (e) => {
+    if (!canPick()) return;
     results.hidden = true;
     map.easeTo({ center: e.lngLat, zoom: Math.max(map.getZoom(), 15) });
     setStatus(`Picked ${e.lngLat.lat.toFixed(4)}, ${e.lngLat.lng.toFixed(4)}. Tap Import.`);
