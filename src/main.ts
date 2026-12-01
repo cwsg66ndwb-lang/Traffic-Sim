@@ -444,6 +444,9 @@ function startEditing(net: Network, bbox: ReturnType<typeof getBBox>): void {
   if (restored) setStatus(`Restored ${restored.ops.length} saved edits for this area.`);
 }
 
+let mapLoaded = false;
+map.once('load', () => { mapLoaded = true; });
+
 document.getElementById('import')!.addEventListener('click', async () => {
   setStatus('Importing roads...');
   try {
@@ -460,7 +463,8 @@ document.getElementById('import')!.addEventListener('click', async () => {
       countSegments = null; countsMatch = null; calib = null;
       startEditing(net, bbox);
     };
-    if (map.isStyleLoaded()) draw(); else map.once('load', draw);
+    // isStyleLoaded() is false whenever tiles are loading, and 'load' fires only once, so waiting on it can hang forever.
+    if (mapLoaded) draw(); else map.once('load', draw);
     setStatus(`Imported ${net.nodes.size} nodes, ${net.edges.length} road segments. Modeled from road class. Tap Counts > Load TDOT counts to use measured AADT.`);
   } catch (e) {
     setStatus((e as Error).message);
