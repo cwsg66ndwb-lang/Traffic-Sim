@@ -18,8 +18,10 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #topbar button{font-size:16px;min-width:48px;min-height:44px;border-radius:10px;border:0;background:#2ecc71;color:#10202a}
 #results{position:absolute;top:calc(env(safe-area-inset-top) + 62px);left:8px;right:8px;background:#fff;border-radius:10px;z-index:2;max-height:40vh;overflow:auto}
 #results div{padding:14px 12px;border-bottom:1px solid #eee;font-size:15px}
-#status{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 8px);left:8px;right:8px;z-index:2;color:#fff;background:#000a;border-radius:10px;padding:10px;font-size:14px}
-#controls{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 170px);left:8px;right:8px;z-index:2;background:#000b;border-radius:12px;padding:8px;color:#fff;font-size:14px;display:none}
+#dock{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 8px);left:8px;right:8px;z-index:3;display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 70px);max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 70px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;pointer-events:none}
+#dock>*{pointer-events:auto;flex:none}
+#status{color:#fff;background:#000a;border-radius:10px;padding:10px;font-size:14px}
+#controls{background:#000b;border-radius:12px;padding:8px;color:#fff;font-size:14px;display:none}
 #controls .row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
 #controls button{flex:1;min-height:44px;min-width:44px;font-size:15px;border-radius:10px;border:0;background:#2d6cdf;color:#fff}
 #controls input[type=range]{flex:1;min-height:44px}
@@ -51,7 +53,7 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #controls #clock{flex:2}
 #controls select{flex:2;min-height:44px;font-size:15px;border-radius:10px;border:0;padding:0 8px}
 #envrow{display:none}
-#toolbar{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 58px);left:8px;right:8px;z-index:3;background:#000c;border-radius:12px;padding:6px;color:#fff;font-size:14px;display:none}
+#toolbar{background:#000c;border-radius:12px;padding:6px;color:#fff;font-size:14px;display:none}
 #toolbar .row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
 #toolbar .row:last-child{margin-bottom:0}
 #toolbar button{flex:1;min-height:44px;min-width:44px;font-size:14px;border-radius:10px;border:0;background:#3a4a6a;color:#fff}
@@ -76,9 +78,11 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 <div id="weatherbadge"></div>
 <div id="problems"></div>
 <div id="flow"></div>
+<div id="dock">
 <div id="controls"></div>
 <div id="toolbar"></div>
 <div id="status">Showing Lebanon, TN. Zoom to a neighborhood and tap Import to load roads, or search another town.</div>
+</div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
