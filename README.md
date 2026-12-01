@@ -37,7 +37,13 @@ npm run preview  # serve the production build locally
 
 ## Deploy as a static HTTPS site
 
-`npm run build` produces a static site in `dist/`. Upload it to any static host that serves HTTPS, for example GitHub Pages, Netlify, Cloudflare Pages or an S3 bucket behind CloudFront. HTTPS is required for the service worker and for the "Use my location" button. If you serve from a sub-path, set `base` in `vite.config.ts` accordingly.
+`npm run build` produces a static site in `dist/`. Upload it to any static host that serves HTTPS, for example GitHub Pages, Netlify, Cloudflare Pages or an S3 bucket behind CloudFront. HTTPS is required for the service worker and for the "Use my location" button. Production builds use the base path `/Traffic-Sim/` (set in `vite.config.ts`); change it if you serve from elsewhere.
+
+### GitHub Pages
+
+Pushes to `main` run `.github/workflows/deploy-pages.yml`, which tests, builds and deploys `dist/` to https://cwsg66ndwb-lang.github.io/Traffic-Sim/.
+
+One-time setup: in the repository, open **Settings > Pages** and set **Source** to **GitHub Actions**.
 
 ## Add to the iPhone home screen
 
