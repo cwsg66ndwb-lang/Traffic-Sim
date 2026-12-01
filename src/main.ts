@@ -7,10 +7,13 @@ import { VehicleLayer } from './map/vehicles';
 import { RoadOverlay } from './map/overlay';
 import { initControls, initialControlState, type CountsAction, type CrashAction } from './ui/controls';
 import { fetchTdotCrashes, parseCrashesFile, observationYears, TDOT_SERVICE_YEARS, type CrashRecord } from './data/crashes';
-import { matchCrashes, computeRates, adjustRatesForEdits, expectedCrashesPerYear, severityDistribution, type CrashMatch, type CrashRates } from './sim/crashrisk';
+import { matchCrashes, computeRates, rankProblemNodes, adjustRatesForEdits, expectedCrashesPerYear, severityDistribution, type CrashMatch, type CrashRates, type ProblemNode } from './sim/crashrisk';
 import { buildCrashModel, type CrashModel } from './sim/incidents';
 import { buildGraph, type Graph } from './sim/graph';
 import { CrashMarkers } from './map/crashes';
+import { Ambient } from './map/ambient';
+import { initProblems, multiplierColor } from './ui/problems';
+import { buildEnvironmentModel, dayOfYear, Environment, type EnvironmentModel } from './sim/environment';
 import { CRASH_SCALES, crashLoadSummary, crashCompareNote, describeEditEffects } from './ui/crashtext';
 import { fetchTdotCounts, parseCountsFile, type CountSegment } from './data/tdot';
 import type { BBox } from './data/overpass';
@@ -32,8 +35,38 @@ initSearch(map, setStatus, () => editMode === 'pan');
 const controlState = initialControlState();
 
 let stopLoop: (() => void) | null = null;
+let currentSim: Sim | null = null;
 const vehicleLayer = new VehicleLayer(map);
 const crashMarkers = new CrashMarkers(map);
+const ambient = new Ambient(document.getElementById('ambient')!, document.getElementById('weatherbadge')!);
+const problemsUi = initProblems(document.getElementById('problems')!, (p) => {
+  map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 17) });
+});
+
+// Time of day and weather. The model is rebuilt from the crash records when they change. The
+// Environment object is created per sim and reads its settings from controlState.
+let envModelCache: { data: CrashRecord[] | null; model: EnvironmentModel } | null = null;
+let currentEnv: Environment | undefined;
+let problemCtx: { net: Network; rates: CrashRates; match: CrashMatch; aadt: Record<string, number> } | null = null;
+function environmentModel(): EnvironmentModel {
+  if (envModelCache && envModelCache.data === crashData) return envModelCache.model;
+  const c = map.getCenter();
+  const model = buildEnvironmentModel(crashData ?? [], { lat: c.lat, doy: dayOfYear(new Date()) });
+  envModelCache = { data: crashData, model };
+  return model;
+}
+
+/** Update the tint, the weather badge and the problem intersection list for the current clock and weather. */
+function refreshEnvironmentUi(): void {
+  const env = currentEnv, sim = currentSim;
+  if (!env || !sim) { ambient.set(null); return; }
+  const c = sim.clock;
+  ambient.set({ light: env.lightAtClock(c), weather: env.weatherAt(c) });
+  if (!problemCtx || !crashData) { problemsUi.hide(); crashMarkers.setProblems([]); return; }
+  const list: ProblemNode[] = rankProblemNodes(problemCtx.net, problemCtx.rates, problemCtx.match, problemCtx.aadt, env, c, { years: crashYears, limit: 8 });
+  problemsUi.update(list, env.model);
+  crashMarkers.setProblems(list.filter((p) => p.problematic).map((p) => ({ lng: p.lng, lat: p.lat, color: multiplierColor(p.multiplier) })));
+}
 
 let editor: Editor | null = null;
 let area = '';
@@ -48,7 +81,8 @@ let countsMatch: { measured: Record<string, number>; aadt: Record<string, number
 let countsAbort: AbortController | null = null;
 // Identifies the counts and calibration behind the saved baseline. null means unknown (restored or imported).
 let baselineSig: string | null = null;
-const demandSig = () => `${countSegments?.length ?? 0}|${calib?.baseVehPerHour ?? 0}|${crashData?.length ?? 0}|${crashScale()}`;
+const demandSig = () => `${countSegments?.length ?? 0}|${calib?.baseVehPerHour ?? 0}|${crashData?.length ?? 0}|${crashScale()}|${envSig()}`;
+const envSig = () => `${controlState.clockHour}|${controlState.weather}|${controlState.timeVolume}|${controlState.riskEffects}`;
 
 // Crash state. Records are kept as downloaded. Base rates are computed once on the ORIGINAL imported
 // network (editor.baseNet) and adjusted for edits (CMFs) each time the sim is rebuilt.
@@ -71,19 +105,19 @@ function baseCrashRates(): { match: CrashMatch; rates: CrashRates } | null {
 }
 
 /** Crash model and modeled crashes per year for a (possibly edited) network, or null without crash data. */
-function crashFor(net: Network, graph: Graph): { model: CrashModel; perYear: number } | null {
+function crashFor(net: Network, graph: Graph): { model: CrashModel; perYear: number; rates: CrashRates; match: CrashMatch; aadt: Record<string, number> } | null {
   const b = baseCrashRates();
   if (!b || !editor) return null;
   const rates = adjustRatesForEdits(editor.baseNet, net, b.rates);
   const aadt = countsMatch?.aadt ?? fillEstimates(net, {}).aadt;
   const model = buildCrashModel(graph, net, rates, { frequencyScale: crashScale(), severityMix: severityDistribution(b.match) });
-  return { model, perYear: expectedCrashesPerYear(net, rates, aadt) };
+  return { model, perYear: expectedCrashesPerYear(net, rates, aadt), rates, match: b.match, aadt };
 }
 
 /** Crash options for runScenario (Baseline and Compare). */
 function crashRunOpts(net: Network) {
   const c = crashFor(net, buildGraph(net));
-  return c ? { crashModel: c.model, frequencyScale: crashScale(), crashesPerYear: c.perYear } : {};
+  return { ...(c ? { crashModel: c.model, frequencyScale: crashScale(), crashesPerYear: c.perYear } : {}), ...(currentEnv ? { environment: currentEnv } : {}) };
 }
 let calib: { baseVehPerHour: number; nodeBias: Map<number, number> } | null = null;
 
@@ -106,6 +140,10 @@ function startSim(net: Network): void {
   const sim = new Sim(net, demandOpts());
   const crash = crashFor(net, sim.graph);
   if (crash) sim.crashModel = crash.model;
+  currentEnv = new Environment(environmentModel(), { startHour: controlState.clockHour, weather: controlState.weather, timeVolume: controlState.timeVolume, riskEffects: controlState.riskEffects });
+  sim.setEnvironment(currentEnv);
+  currentSim = sim;
+  problemCtx = crash ? { net, rates: crash.rates, match: crash.match, aadt: crash.aadt } : null;
   crashPerYear = crash ? crash.perYear : null;
   if (editor) sim.intersections.timing = { ...editor.timing };
   const overlay = new RoadOverlay(map, net);
@@ -117,7 +155,9 @@ function startSim(net: Network): void {
     onCounts,
     onCrashes,
     crashesPerYear: () => crashPerYear,
+    onEnvironment: refreshEnvironmentUi,
   }, controlState);
+  refreshEnvironmentUi();
   crashMarkers.updateLive(crash ? sim.crashStats() : null);
   let last = performance.now(), sinceUi = 0, raf = 0;
   const frame = (now: number) => {
@@ -126,7 +166,7 @@ function startSim(net: Network): void {
     sim.advance(dt);
     vehicleLayer.draw(sim);
     sinceUi += dt;
-    if (sinceUi >= 1 && !sim.paused) { sinceUi = 0; overlay.update(sim); ui.updateStats(); crashMarkers.updateLive(sim.crashModel ? sim.crashStats() : null); }
+    if (sinceUi >= 1 && !sim.paused) { sinceUi = 0; overlay.update(sim); ui.updateStats(); crashMarkers.updateLive(sim.crashModel ? sim.crashStats() : null); refreshEnvironmentUi(); }
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);

@@ -2,6 +2,7 @@ import type { Network } from '../data/network';
 import type { SignalTiming } from '../sim/intersections';
 import { Sim, type SimOptions } from '../sim/sim';
 import type { CrashModel } from '../sim/incidents';
+import type { Environment } from '../sim/environment';
 import type { EditOp } from './editor';
 
 export interface RunResult {
@@ -17,6 +18,7 @@ export interface RunOptions {
   seconds?: number; seed?: number; level?: number; timing?: SignalTiming;
   aadt?: Record<string, number>; baseVehPerHour?: number; nodeBias?: Map<number, number>;
   crashModel?: CrashModel; frequencyScale?: number; crashesPerYear?: number;
+  environment?: Environment; // clock start, weather and effects; absent means a neutral run
 }
 
 /** Run the simulation headless for a fixed time and return averaged metrics. */
@@ -27,6 +29,7 @@ export function runScenario(net: Network, opts: RunOptions = {}): RunResult {
   if (opts.baseVehPerHour !== undefined) simOpts.baseVehPerHour = opts.baseVehPerHour;
   if (opts.nodeBias) simOpts.nodeBias = opts.nodeBias;
   if (opts.crashModel) simOpts.crashes = opts.crashModel;
+  if (opts.environment) simOpts.environment = opts.environment;
   const sim = new Sim(net, simOpts);
   if (opts.crashModel && opts.frequencyScale !== undefined) sim.setCrashFrequency(opts.frequencyScale);
   if (opts.timing) sim.intersections.timing = { ...opts.timing };

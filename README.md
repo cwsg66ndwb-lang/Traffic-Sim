@@ -40,7 +40,7 @@ npm run preview  # serve the production build locally
 
 Simulated collisions are driven by historical crash records. This is an experiment aid, not a forecast of real crashes.
 
-**Data source.** The public TDOT_GIS feature service "Tennessee Crashes JAN 2021_JAN 2025", `https://services2.arcgis.com/nf3p7v7Zy4fTOh6M/arcgis/rest/services/Tennessee_Crashes_JAN_2021_JAN_2025/FeatureServer/0` (points, 2000 records per page, CORS enabled, no key). The fields used are `DATEOFCRAS`, `TIMEOFCRAS`, `TYPEOFCRAS` (severity), `TOTALVEHIC`, `MANNEROFCO` and `RELATIONTO`. Requests use the same retry logic as the other data sources.
+**Data source.** The public TDOT_GIS feature service "Tennessee Crashes JAN 2021_JAN 2025", `https://services2.arcgis.com/nf3p7v7Zy4fTOh6M/arcgis/rest/services/Tennessee_Crashes_JAN_2021_JAN_2025/FeatureServer/0` (points, 2000 records per page, CORS enabled, no key). The fields used are `DATEOFCRAS`, `TIMEOFCRAS`, `TYPEOFCRAS` (severity), `TOTALVEHIC`, `MANNEROFCO`, `RELATIONTO`, `LIGHTCONDI` and `WEATHERCON`. Requests use the same retry logic as the other data sources.
 
 **Matching.** Crashes with `RELATIONTO` of INTERSECTION or INTERSECTION RELATED go to the nearest junction within 40 m (nearest road if none). Other crashes go to the nearest road within 30 m, counted on both directions (split equally). Crashes farther away are left unmatched.
 
@@ -62,7 +62,33 @@ No other edit claims a safety effect. New roads and junctions get class or contr
 
 **Crash files** (Crashes > File): GeoJSON points with properties such as `severity`, `date`, `time`, `vehicles`, `junction` (the TDOT field names also work), or CSV with a header containing `lat`, `lon` (or `lng`) and optionally `date`, `time`, `severity`, `vehicles`, `junction`. Severity words: pdo or property, possible, minor, serious, fatal. The observation period is taken from the dates (at least 1 year).
 
-**Limitations.** Crash locations are geocoded and some sit away from the road centerline. Only reported crashes are included. The data covers about 4 years. Downloads stop at 60,000 records and the status line then warns that rates are too low (use a smaller area). Without loaded counts, traffic volumes are estimated from road class, so the modeled crashes per year and its comparison with reported crashes are rough. A node crash involves a second vehicle only on a crossing approach that is not held at a red light or stop, so crashes at signals are mostly single-vehicle and their modeled severity skews low, and opposing left-turn conflicts never add a second vehicle. There is no time of day, weather or lighting weighting, and `TIMEOFCRAS` is only shown in marker popups. Rates are per vehicle and do not model driver behavior. The crash panel and markers have not been exercised in a real browser, and the CMF values should be checked against the [FHWA CMF Clearinghouse](https://cmfclearinghouse.fhwa.dot.gov/) before any real use.
+**Limitations.** Crash locations are geocoded and some sit away from the road centerline. Only reported crashes are included. The data covers about 4 years. Downloads stop at 60,000 records and the status line then warns that rates are too low (use a smaller area). Without loaded counts, traffic volumes are estimated from road class, so the modeled crashes per year and its comparison with reported crashes are rough. A node crash involves a second vehicle only on a crossing approach that is not held at a red light or stop, so crashes at signals are mostly single-vehicle and their modeled severity skews low, and opposing left-turn conflicts never add a second vehicle. Time of day and weather are covered in their own section below and rest partly on assumptions. Rates are per vehicle and do not model driver behavior. The crash panel and markers have not been exercised in a real browser, and the CMF values should be checked against the [FHWA CMF Clearinghouse](https://cmfclearinghouse.fhwa.dot.gov/) before any real use.
+
+## Time of day and weather
+
+The Time button in the control panel opens a clock slider, a weather select (Clear, Cloudy, Rain, Snow, Fog or Auto, which draws random spells from a seeded generator), a Day traffic toggle and a Risk effects toggle. The map gets a night, dusk or weather tint and a label. Crash probabilities are multiplied by an hour of day factor and a weather factor, with separate tables for junction crashes (applied at nodes) and other crashes (applied on segments). Both tables are normalised so the average over a typical day is 1, so with no time or weather selected the modeled crashes per year stay as before. In bad weather and at night, vehicles also drive slower and keep larger headways. Baseline and Compare use the same clock and weather, so a change can be tested at night or in rain.
+
+Day traffic (default off) scales demand by an assumed hourly volume profile. With it off, Compare runs behave as they did before this feature. With no environment, or the environment switched off, results are identical to earlier versions.
+
+**Problem intersections.** With crashes loaded, the list at the top left ranks junctions by modeled crashes per year under the current time and weather. A junction is flagged as a problem when it has at least 5 matched crashes and its observed count is at least 1.5 times what the area's pooled rate for its control type predicts at its traffic. Flagged junctions get a ring on the map. The ring and the dot in the list are grey near 1x, orange above 1.3x and red above 2x, green below 0.8x. A junction's multiplier is the area wide hour and weather factor times a local factor, which is its own share of dark (or wet) crashes over the area share when it is dark (or wet) now. Each entry lists reasons such as unsignalised control, share of angle crashes and share of night crashes. Tap an entry to pan the map there. The same figures are available in the "Assumed vs measured" panel under the list.
+
+| Item | Source | Notes |
+| --- | --- | --- |
+| Crash counts by hour of day, junction versus non-junction | MEASURED (TDOT `TIMEOFCRAS`, `RELATIONTO`) | Records without a time are skipped |
+| Share of crashes by weather (clear, cloudy, rain, snow, fog) | MEASURED (TDOT `WEATHERCON`) | Unknown values (`--`, Unknown, OTHER, stray numbers) are ignored |
+| Share of crashes in daylight, dawn or dusk, dark | MEASURED (TDOT `LIGHTCONDI`) | Used for per-junction night reasons and local factors |
+| Hourly traffic volume profile | ASSUMED, generic two-peak urban shape | Denominator for the hourly risk, not measured in Tennessee |
+| How often it rains, snows or fogs (exposure) | ASSUMED climatology: clear 58%, cloudy 30%, rain 9%, snow 1%, fog 2% of hours | The crash layer holds only crashes, so exposure is not in the data |
+| Traffic in bad weather relative to clear | ASSUMED: rain 0.95, snow 0.7, fog 0.9 | |
+| Relative risk by hour and weather | Derived: measured crash share over assumed exposure, so tagged ASSUMED | Shrunk toward 1 (hours, pseudo count 150) or toward a placeholder prior (weather, pseudo count 30), clamped, then normalised |
+| Placeholder weather risk prior | ASSUMED literature-style values: rain 1.5, snow 2.0, fog 1.6 | Not verified against a source. Used where data is thin and when no crashes are loaded |
+| Placeholder hourly risk with no crashes loaded | ASSUMED, higher at night | |
+| Driving effect of weather and darkness | ASSUMED: speed x0.92 and headway x1.15 in rain, x0.75 and x1.5 in snow, x0.85 and x1.3 in fog, x0.97 and x1.05 in the dark | |
+| Sunrise and sunset | Computed from latitude and day of year (NOAA style, with 30 minutes of twilight) | Clock is local solar time, daylight saving ignored, about 20 minutes accuracy |
+
+Every number is also listed with its measured or assumed tag in the app (Assumed vs measured) and by `describeEnvironment()` in `src/sim/environment.ts`.
+
+**Limitations.** The measured crash share by weather divides by an assumed share of hours, so the weather risk is only as good as that climatology. In the Lebanon sample rain crashes are about 8 percent of crashes with known weather against 9 percent assumed hours, so measured rain risk per vehicle comes out near or below 1, not above it. The hourly volume profile is generic and a weekday shape, so weekend and holiday effects are missing. Weather is uniform over the map. Crash records are not split by season, so the sun model only labels the clock. The CMFs in the Crashes section remain unverified approximations and are not changed by time or weather. The Time and weather panel, tint, problem list and map rings have not been exercised in a real browser, only through type checking, the build and unit tests of the pure logic.
 
 ## Deploy as a static HTTPS site
 
@@ -115,13 +141,13 @@ The app then launches full screen with its own icon. Map tiles and live data sti
 - Transit: bus lines, stops, rail, and mode shift in demand.
 - DOT counts: TDOT AADT loading and file import are in the app. Next: other state DOT services and turning-movement counts.
 - Calibration: demand calibration against AADT is in the app. Next: driver parameters, time-of-day profiles and a measured vs simulated view per road.
-- Crashes: TDOT crash loading, rate model, simulated incidents and CMF effects are in the app. Next: time of day and weather weighting, more CMFs, other states.
+- Crashes: TDOT crash loading, rate model, simulated incidents and CMF effects are in the app. Time of day and weather weighting are in the app (see below). Next: more CMFs, other states.
 - Dedicated lanes, turn lanes, and richer signal plans.
 
 ## Layout
 
 - `src/data`: Overpass fetch, road network graph, TDOT counts and crash loaders and file parsers
-- `src/sim`: simulation core, count matching, calibration, crash risk model and incidents (no DOM, unit tested)
+- `src/sim`: simulation core, count matching, calibration, crash risk model, incidents, time of day and weather environment (no DOM, unit tested)
 - `src/map`: MapLibre layers, crash markers and the vehicle canvas overlay
 - `src/edit`: edit commands with undo and redo, scenarios, compare
 - `src/ui`: search, simulation controls and editing toolbar

@@ -42,7 +42,7 @@ describe('buildCrashesUrl', () => {
     expect(u.searchParams.get('resultOffset')).toBe('2000');
     expect(u.searchParams.get('resultRecordCount')).toBe('2000');
     expect(u.searchParams.get('orderByFields')).toBe('OBJECTID');
-    expect(u.searchParams.get('outFields')).toBe('DATEOFCRAS,TIMEOFCRAS,TYPEOFCRAS,TOTALVEHIC,MANNEROFCO,RELATIONTO');
+    expect(u.searchParams.get('outFields')).toBe('DATEOFCRAS,TIMEOFCRAS,TYPEOFCRAS,TOTALVEHIC,MANNEROFCO,RELATIONTO,LIGHTCONDI,WEATHERCON');
     expect(u.searchParams.get('f')).toBe('geojson');
   });
 });
@@ -60,6 +60,21 @@ describe('featuresToCrashes', () => {
       expect(r.vehicles).toBeGreaterThanOrEqual(1);
       expect(r.date).toBeGreaterThan(1.6e12);
     }
+    expect(recs.some((r) => r.light === 'day')).toBe(true);
+    expect(recs.some((r) => r.light === 'dark')).toBe(true);
+    expect(recs.some((r) => r.weather === 'clear')).toBe(true);
+    expect(recs.some((r) => r.weather === 'rain')).toBe(true);
+    expect(recs.some((r) => r.weather === undefined)).toBe(true); // '--' in the data
+  });
+  it('reads light and weather from properties, case insensitive, unknowns undefined', () => {
+    const [a, b, c] = featuresToCrashes([
+      feat({ LIGHTCONDI: 'Dark-Lighted', WEATHERCON: 'Rain' }),
+      feat({ lightcondi: 'Dusk', weathercon: '11' }),
+      feat({ LIGHTCONDI: '--', WEATHERCON: 'OTHER' }),
+    ]);
+    expect([a.light, a.weather]).toEqual(['dark', 'rain']);
+    expect([b.light, b.weather]).toEqual(['dawn_dusk', undefined]);
+    expect([c.light, c.weather]).toEqual([undefined, undefined]);
   });
   it('sets junction, time and vehicles from properties', () => {
     const [a, b, c, d] = featuresToCrashes([
@@ -130,6 +145,16 @@ describe('fetchTdotCrashes', () => {
     const { impl, urls } = seqFetch([{ status: 200, body: { features: [feat({})], exceededTransferLimit: true } }]);
     await fetchTdotCrashes(bbox, impl);
     expect(urls).toHaveLength(30);
+  });
+});
+
+describe('parseCrashesFile light and weather', () => {
+  it('reads light and weather from CSV and GeoJSON, any column case', () => {
+    const csv = parseCrashesFile('lat,lon,Light,Weather\n36.2,-86.3,Daylight,Snow\n36.21,-86.3,--,--\n');
+    expect([csv[0].light, csv[0].weather]).toEqual(['day', 'snow']);
+    expect([csv[1].light, csv[1].weather]).toEqual([undefined, undefined]);
+    const gj = parseCrashesFile(JSON.stringify({ type: 'FeatureCollection', features: [feat({ Light: 'Dark-Not Lighted', Weather: 'Fog' })] }));
+    expect([gj[0].light, gj[0].weather]).toEqual(['dark', 'fog']);
   });
 });
 

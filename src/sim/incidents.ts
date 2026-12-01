@@ -35,7 +35,7 @@ export interface CrashLogEntry {
 
 export interface CrashStats {
   count: number; // crashes simulated so far
-  expected: number; // deterministic risk: sum of edgeProb + nodeProb per edge traversal, unscaled
+  expected: number; // deterministic risk: sum of edgeProb + nodeProb per edge traversal. Excludes frequencyScale, includes the time of day and weather multipliers
   activeIncidents: number;
   bySeverity: Record<Severity, number>;
   blockedDelaySeconds: number;

@@ -1,6 +1,7 @@
 import type { Sim } from '../sim/sim';
 import type { OverlayMode } from '../map/overlay';
 import { CRASH_SCALES, crashStatsText } from './crashtext';
+import { formatClock, type Weather } from '../sim/environment';
 
 export interface ControlHandlers {
   onOverlay(mode: OverlayMode): void;
@@ -12,6 +13,8 @@ export interface ControlHandlers {
   onCrashScale?(scale: number): void;
   /** Modeled crashes per year for the current network, or null when no crash data is loaded. */
   crashesPerYear?(): number | null;
+  /** Time or weather settings changed, or the clock moved (called about once a second while running). */
+  onEnvironment?(): void;
 }
 
 export type CountsAction = 'tdot' | 'file' | 'calibrate' | 'clear';
@@ -20,8 +23,8 @@ export type CrashAction = 'tdot' | 'file' | 'markers' | 'clear';
 const SPEEDS = [1, 2, 4, 8, 16, 32];
 
 /** Control settings that survive a sim rebuild (for example after an edit). */
-export interface ControlState { paused: boolean; speedIndex: number; level: number; mode: OverlayMode; showVehicles: boolean; showCounts: boolean; showCrashes: boolean; showCrashMarkers: boolean; crashScaleIndex: number }
-export const initialControlState = (): ControlState => ({ paused: true, speedIndex: 0, level: 1, mode: 'congestion', showVehicles: true, showCounts: false, showCrashes: false, showCrashMarkers: true, crashScaleIndex: 0 });
+export interface ControlState { paused: boolean; speedIndex: number; level: number; mode: OverlayMode; showVehicles: boolean; showCounts: boolean; showCrashes: boolean; showCrashMarkers: boolean; crashScaleIndex: number; showEnv: boolean; clockHour: number; weather: Weather | 'auto'; timeVolume: boolean; riskEffects: boolean }
+export const initialControlState = (): ControlState => ({ paused: true, speedIndex: 0, level: 1, mode: 'congestion', showVehicles: true, showCounts: false, showCrashes: false, showCrashMarkers: true, crashScaleIndex: 0, showEnv: false, clockHour: 12, weather: 'clear', timeVolume: false, riskEffects: true });
 
 /** Touch-friendly simulation control panel and stats readout. */
 export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers, st: ControlState = initialControlState()): { updateStats(): void } {
@@ -34,6 +37,21 @@ export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers, st
       <button id="veh" aria-label="Toggle vehicles">Cars</button>
       <button id="counts" aria-label="Traffic counts">Counts</button>
       <button id="crashes" aria-label="Crashes">Crashes</button>
+      <button id="env" aria-label="Time and weather">Time</button>
+    </div>
+    <div id="envrow">
+      <div class="row">
+        <span id="clockv" class="clockv"></span>
+        <input id="clock" type="range" min="0" max="23.75" step="0.25" aria-label="Clock time" />
+      </div>
+      <div class="row">
+        <select id="weather" aria-label="Weather">
+          <option value="clear">Clear</option><option value="cloudy">Cloudy</option><option value="rain">Rain</option>
+          <option value="snow">Snow</option><option value="fog">Fog</option><option value="auto">Auto (random spells)</option>
+        </select>
+        <button id="timevol" aria-label="Time of day affects traffic volume">Day traffic</button>
+        <button id="risk" aria-label="Time and weather affect crash risk">Risk effects</button>
+      </div>
     </div>
     <div class="row" id="countsrow">
       <button data-counts="tdot">Load TDOT counts</button>
@@ -53,6 +71,8 @@ export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers, st
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>('#' + id)!;
   const play = $('play'), speed = $('speed'), overlay = $('overlay'), veh = $('veh');
   const level = $<HTMLInputElement>('level');
+  const clockEl = $<HTMLInputElement>('clock'), weatherEl = $<HTMLSelectElement>('weather');
+  const envRow = $('envrow'), timeVol = $('timevol'), risk = $('risk');
 
   const syncPlay = () => { play.innerHTML = sim.paused ? '&#9654;' : '&#10074;&#10074;'; };
   sim.setPaused(st.paused);
@@ -100,9 +120,40 @@ export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers, st
     st.crashScaleIndex = (st.crashScaleIndex + 1) % CRASH_SCALES.length;
     syncScale(); h.onCrashScale?.(scale()); updateStats();
   });
+  // Time and weather. The settings live in ControlState, the sim holds the Environment object.
+  const syncEnvButtons = () => {
+    envRow.style.display = st.showEnv ? 'block' : 'none';
+    timeVol.style.opacity = st.timeVolume ? '1' : '0.5';
+    risk.style.opacity = st.riskEffects ? '1' : '0.5';
+  };
+  const applyEnv = () => {
+    const env = sim.environment;
+    if (!env) return;
+    env.startHour = st.clockHour; env.weather = st.weather; env.timeVolume = st.timeVolume; env.riskEffects = st.riskEffects;
+    sim.setClockStart(st.clockHour);
+  };
+  weatherEl.value = st.weather;
+  clockEl.value = String(Math.floor(st.clockHour * 4) / 4);
+  syncEnvButtons(); applyEnv();
+  $('env').addEventListener('click', () => { st.showEnv = !st.showEnv; syncEnvButtons(); });
+  clockEl.addEventListener('input', () => {
+    // The slider sets the clock now. The start hour kept in ControlState is that hour minus elapsed sim time.
+    const hr = parseFloat(clockEl.value);
+    st.clockHour = (((hr - sim.t / 3600) % 24) + 24) % 24;
+    applyEnv(); updateStats(); h.onEnvironment?.();
+  });
+  weatherEl.addEventListener('change', () => { st.weather = weatherEl.value as Weather | 'auto'; applyEnv(); updateStats(); h.onEnvironment?.(); });
+  timeVol.addEventListener('click', () => { st.timeVolume = !st.timeVolume; syncEnvButtons(); applyEnv(); h.onEnvironment?.(); });
+  risk.addEventListener('click', () => { st.riskEffects = !st.riskEffects; syncEnvButtons(); applyEnv(); updateStats(); h.onEnvironment?.(); });
   level.addEventListener('input', () => { const l = parseFloat(level.value); sim.setLevel(l); st.level = l; $('levelv').textContent = `${l.toFixed(1)}x`; });
 
   function updateStats(): void {
+    const env = sim.environment;
+    if (env) {
+      const hour = (sim.clock / 3600) % 24;
+      $('clockv').textContent = `${formatClock(hour)} ${env.weatherAt(sim.clock)}`;
+      if (document.activeElement !== clockEl) clockEl.value = String(Math.floor(hour * 4) / 4);
+    }
     const s = sim.stats();
     $('stats').innerHTML =
       `<span>Vehicles ${s.vehicles}</span><span>Avg ${s.avgSpeedKmh.toFixed(0)} km/h</span>` +

@@ -9,6 +9,7 @@ const EMPTY = { type: 'FeatureCollection' as const, features: [] as any[] };
 export class CrashMarkers {
   private history: ReturnType<typeof crashesToGeoJSON> = EMPTY;
   private live: ReturnType<typeof incidentsToGeoJSON> = EMPTY;
+  private problems: any = EMPTY;
   private visible = true;
   private wired = false;
   private pending = new Map<string, any>();
@@ -39,6 +40,7 @@ export class CrashMarkers {
     if (!map.isStyleLoaded()) return false;
     if (!map.getSource('crash-history')) map.addSource('crash-history', { type: 'geojson', data: this.history });
     if (!map.getSource('crash-live')) map.addSource('crash-live', { type: 'geojson', data: this.live });
+    if (!map.getSource('crash-problems')) map.addSource('crash-problems', { type: 'geojson', data: this.problems });
     if (!map.getLayer('crash-history')) {
       map.addLayer({
         id: 'crash-history', type: 'circle', source: 'crash-history',
@@ -60,6 +62,17 @@ export class CrashMarkers {
           'circle-color': '#e74c3c',
           'circle-stroke-color': '#ffffff',
           'circle-stroke-width': 3,
+        },
+      });
+    }
+    if (!map.getLayer('crash-problems')) {
+      // Ring around problem intersections, coloured by the current time and weather multiplier.
+      map.addLayer({
+        id: 'crash-problems', type: 'circle', source: 'crash-problems',
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 9, 16, 16, 19, 24],
+          'circle-color': '#000000', 'circle-opacity': 0,
+          'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 3,
         },
       });
     }
@@ -89,6 +102,15 @@ export class CrashMarkers {
     this.push('crash-history', this.history);
   }
 
+  /** Ring the given problem intersections. Colour is a CSS colour per node. */
+  setProblems(nodes: { lng: number; lat: number; color: string }[]): void {
+    this.problems = {
+      type: 'FeatureCollection',
+      features: nodes.map((n) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [n.lng, n.lat] }, properties: { color: n.color } })),
+    };
+    this.push('crash-problems', this.problems);
+  }
+
   setVisible(show: boolean): void {
     this.visible = show;
     if (this.ensure()) this.applyVisibility(); else this.visibilityPending = true;
@@ -103,6 +125,8 @@ export class CrashMarkers {
   clear(): void {
     this.history = EMPTY;
     this.live = EMPTY;
+    this.problems = EMPTY;
+    this.push('crash-problems', EMPTY);
     this.push('crash-history', EMPTY);
     this.push('crash-live', EMPTY);
   }

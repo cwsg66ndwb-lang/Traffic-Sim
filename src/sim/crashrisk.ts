@@ -1,5 +1,6 @@
 import type { Control, LngLat, NetEdge, NetNode, Network } from '../data/network';
 import { SEVERITIES, type CrashRecord, type Severity } from '../data/crashes';
+import { crashMultipliers, type Environment } from './environment';
 
 type XY = [number, number];
 
@@ -18,6 +19,8 @@ export interface CrashMatch {
   /** Crashes per directed edge id. An undirected road with a twin splits each crash 0.5 / 0.5. */
   edgeCount: Record<string, number>;
   nodeCount: Map<number, number>;
+  /** The records behind nodeCount, for per-junction reasons (angle crashes, night share). */
+  nodeRecords: Map<number, CrashRecord[]>;
   matched: number;
   unmatched: number;
   total: number;
@@ -29,7 +32,7 @@ const zeroMix = (): Record<Severity, number> => ({ pdo: 0, possible: 0, minor: 0
 
 /** Match result for "no crash data loaded". */
 export function emptyMatch(): CrashMatch {
-  return { edgeCount: {}, nodeCount: new Map(), matched: 0, unmatched: 0, total: 0, severityMix: zeroMix() };
+  return { edgeCount: {}, nodeCount: new Map(), nodeRecords: new Map(), matched: 0, unmatched: 0, total: 0, severityMix: zeroMix() };
 }
 
 function distToSeg(p: XY, a: XY, b: XY): number {
@@ -117,7 +120,12 @@ export function matchCrashes(net: Network, crashes: CrashRecord[], opts: Partial
     let done = false;
     if (c.junction) {
       const nid = nearestNode(p);
-      if (nid !== null) { res.nodeCount.set(nid, (res.nodeCount.get(nid) ?? 0) + 1); done = true; }
+      if (nid !== null) {
+        res.nodeCount.set(nid, (res.nodeCount.get(nid) ?? 0) + 1);
+        const l = res.nodeRecords.get(nid);
+        if (l) l.push(c); else res.nodeRecords.set(nid, [c]);
+        done = true;
+      }
     }
     if (!done) {
       const e = nearestEdge(p);
@@ -325,4 +333,129 @@ export function severityDistribution(match: CrashMatch): Record<Severity, number
   const out = zeroMix();
   for (const k of SEVERITIES) out[k] = match.severityMix[k] / total;
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Problem intersections
+// ---------------------------------------------------------------------------------------------
+
+/** A node is problematic with at least this many matched crashes and ... */
+export const PROBLEM_MIN_CRASHES = 5;
+/** ... an observed count at least this many times what the pooled prior rate for its control type predicts. */
+export const PROBLEM_MIN_RATIO = 1.5;
+/** Pseudo count that shrinks a node's own light or weather mix toward the area wide mix. */
+const LOCAL_MIX_K = 5;
+
+export interface ProblemNode {
+  nodeId: number;
+  lng: number;
+  lat: number;
+  control: NodeKey;
+  crashes: number; // matched crashes over the observation period
+  expectedPerYear: number; // modelled crashes per year at average conditions
+  currentPerYear: number; // expectedPerYear under the clock and weather given to rankProblemNodes
+  priorPerYear: number; // crashes per year the pooled rate for this control type predicts at this traffic
+  excessPerYear: number; // observed per year minus priorPerYear
+  ratioToPrior: number; // observed over predicted by the pooled prior, 0 when the prior predicts nothing
+  multiplier: number; // current-conditions multiplier for this node, area wide times local mix
+  problematic: boolean;
+  reasons: string[];
+}
+
+export interface ProblemOptions {
+  years: number; // observation period of the crash records
+  limit?: number;
+  sortBy?: 'expected' | 'excess';
+  minCrashes?: number;
+  minRatio?: number;
+}
+
+const isDark = (r: CrashRecord) => r.light === 'dark';
+const isWet = (r: CrashRecord) => r.weather === 'rain' || r.weather === 'snow' || r.weather === 'fog';
+
+/** Node specific factor: its own share of crashes in a condition over the area wide share, shrunk by sample size. */
+function localFactor(own: CrashRecord[], all: CrashRecord[], known: (r: CrashRecord) => boolean, pick: (r: CrashRecord) => boolean): number {
+  const ownKnown = own.filter(known), allKnown = all.filter(known);
+  if (!ownKnown.length || !allKnown.length) return 1;
+  const areaShare = allKnown.filter(pick).length / allKnown.length;
+  if (areaShare <= 0) return 1;
+  const w = ownKnown.length / (ownKnown.length + LOCAL_MIX_K);
+  const ratio = ownKnown.filter(pick).length / ownKnown.length / areaShare;
+  return 1 + w * (ratio - 1);
+}
+
+/**
+ * Rank junctions by modelled crashes per year under the given conditions and flag the problem ones.
+ * `rates` and `match` come from computeRates and matchCrashes, `aadt` is per direction by edge id,
+ * `clockSeconds` is the absolute clock for the environment. A node is problematic when it has at
+ * least PROBLEM_MIN_CRASHES matched crashes and its observed count is at least PROBLEM_MIN_RATIO
+ * times what the area's pooled rate for its control type predicts at its traffic (the "prior").
+ * The current multiplier is the area wide hour and weather multiplier for junctions times a local
+ * factor: if it is dark (wet), the node's own share of dark (wet) crashes over the area share.
+ * Reasons are plain text such as "unsignalised", "angle crashes 60%", "night crashes 45%".
+ */
+export function rankProblemNodes(
+  net: Network,
+  rates: CrashRates,
+  match: CrashMatch,
+  aadt: Record<string, number>,
+  env: Environment | undefined,
+  clockSeconds: number,
+  opts: ProblemOptions,
+): ProblemNode[] {
+  const years = Math.max(opts.years, 1e-9);
+  const minCrashes = opts.minCrashes ?? PROBLEM_MIN_CRASHES, minRatio = opts.minRatio ?? PROBLEM_MIN_RATIO;
+  const inc = incomingAadt(net, aadt);
+  const areaMult = env ? crashMultipliers(env, clockSeconds).node : 1;
+  const dark = env ? env.lightAtClock(clockSeconds) === 'dark' : false;
+  const wx = env ? env.weatherAt(clockSeconds) : 'clear';
+  const wet = wx === 'rain' || wx === 'snow' || wx === 'fog';
+  const all: CrashRecord[] = [];
+  for (const l of match.nodeRecords.values()) all.push(...l);
+  const out: ProblemNode[] = [];
+  for (const nd of net.nodes.values()) {
+    const n = match.nodeCount.get(nd.id) ?? 0;
+    const recs = match.nodeRecords.get(nd.id) ?? [];
+    const key = nodeKey(nd);
+    const flowPerYear = ((inc.get(nd.id) ?? 0) * 365) / 1e6; // million vehicles per year
+    const expectedPerYear = (rates.nodeRate.get(nd.id) ?? 0) * flowPerYear;
+    const priorPerYear = (rates.priors.node[key] ?? 0) * flowPerYear;
+    const observedPerYear = n / years;
+    const ratio = priorPerYear > 0 ? observedPerYear / priorPerYear : 0;
+    let local = 1;
+    if (dark) local *= localFactor(recs, all, (r) => r.light !== undefined, isDark);
+    if (wet) local *= localFactor(recs, all, (r) => r.weather !== undefined, isWet);
+    const multiplier = areaMult * local;
+    const problematic = n >= minCrashes && ratio >= minRatio;
+    const reasons: string[] = [];
+    if (key === 'none') reasons.push('uncontrolled');
+    else if (key === 'stop') reasons.push('unsignalised (stop or yield)');
+    else if (key === 'signal') reasons.push('signalised');
+    else reasons.push('roundabout');
+    if (n > 0 && ratio > 0) reasons.push(`${ratio.toFixed(1)}x the ${key} prior`);
+    const angle = recs.filter((r) => (r.manner ?? '').toUpperCase().includes('ANGLE')).length;
+    if (recs.length >= 3 && angle / recs.length >= 0.4) reasons.push(`angle crashes ${Math.round((angle / recs.length) * 100)}%`);
+    const lightKnown = recs.filter((r) => r.light !== undefined);
+    if (lightKnown.length >= 3) {
+      const share = lightKnown.filter(isDark).length / lightKnown.length;
+      if (share >= 0.35) reasons.push(`night crashes ${Math.round(share * 100)}%`);
+    }
+    const wxKnown = recs.filter((r) => r.weather !== undefined);
+    if (wxKnown.length >= 3) {
+      const share = wxKnown.filter(isWet).length / wxKnown.length;
+      if (share >= 0.25) reasons.push(`wet weather crashes ${Math.round(share * 100)}%`);
+    }
+    out.push({
+      nodeId: nd.id, lng: nd.lng, lat: nd.lat, control: key, crashes: n,
+      expectedPerYear, currentPerYear: expectedPerYear * multiplier, priorPerYear,
+      excessPerYear: observedPerYear - priorPerYear, ratioToPrior: ratio, multiplier, problematic, reasons,
+    });
+  }
+  const byExcess = opts.sortBy === 'excess';
+  out.sort((a, b) => {
+    if (a.problematic !== b.problematic) return a.problematic ? -1 : 1;
+    const d = byExcess ? b.excessPerYear * b.multiplier - a.excessPerYear * a.multiplier : b.currentPerYear - a.currentPerYear;
+    return d || a.nodeId - b.nodeId;
+  });
+  return opts.limit !== undefined ? out.slice(0, opts.limit) : out;
 }

@@ -10,12 +10,14 @@ import type { IdmParams, Vehicle } from './types';
 import type { Severity } from '../data/crashes';
 import { SEVERITIES } from '../data/crashes';
 import { DEFAULT_SEVERITY_MIX } from './crashrisk';
+import type { Environment, Weather } from './environment';
 import { DEFAULT_CLEARANCE_S, DEFAULT_MAX_ACTIVE, type CrashLogEntry, type CrashModel, type CrashStats } from './incidents';
 
 export interface SimOptions extends Partial<DemandOptions> {
   seed?: number;
   dt?: number;
   crashes?: CrashModel; // optional crash model; absent means no crashes and an unchanged simulation
+  environment?: Environment; // optional time of day and weather; absent (or neutral) leaves results unchanged
 }
 
 export interface SimStats {
@@ -63,6 +65,11 @@ export class Sim {
   private blockedDelay = 0;
   private crashBySeverity = zeroSev();
   private crashLog: CrashLogEntry[] = [];
+  // Time of day and weather. Cached once per step so every drawCrash in a step sees the same conditions.
+  environment?: Environment;
+  private envMult = { edge: 1, node: 1 };
+  private envDrive = { speed: 1, headway: 1 };
+  private envVolume = 1;
 
   constructor(private net: Network, opts: SimOptions = {}) {
     this.opts = opts;
@@ -72,6 +79,8 @@ export class Sim {
     this.rng = mulberry32(this.seed);
     this.crashRng = mulberry32((this.seed ^ 0x9e3779b9) >>> 0);
     this.crashModel = opts.crashes;
+    this.environment = opts.environment;
+    this.refreshEnvironment();
     this.crashScale = opts.crashes?.frequencyScale ?? 1;
     this.demand = new Demand(net, this.graph, this.rng, opts);
     this.metrics = new Metrics(this.graph);
@@ -95,6 +104,7 @@ export class Sim {
     this.metrics.reset();
     this.intersections.reset();
     this.initLanes();
+    this.refreshEnvironment();
   }
 
   setLevel(level: number): void { this.demand.setLevel(level); }
@@ -103,6 +113,22 @@ export class Sim {
   /** Scale crash probabilities (0 disables crashes without changing anything else). */
   setCrashFrequency(scale: number): void { this.crashScale = Math.max(0, Number.isFinite(scale) ? scale : 0); }
   get crashFrequency(): number { return this.crashScale; }
+
+  /** Attach or replace the environment (null removes it). */
+  setEnvironment(env: Environment | null): void { this.environment = env ?? undefined; this.refreshEnvironment(); }
+  /** Set the weather, or 'auto' for random spells. Needs an environment. */
+  setWeather(w: Weather | 'auto'): void { if (this.environment) { this.environment.weather = w; this.refreshEnvironment(); } }
+  /** Set the clock hour at sim time 0. Needs an environment. */
+  setClockStart(hour: number): void { if (this.environment) { this.environment.startHour = hour; this.refreshEnvironment(); } }
+  /** Absolute clock in seconds (start hour plus sim time), or sim time without an environment. */
+  get clock(): number { return this.environment ? this.environment.clockAt(this.t) : this.t; }
+
+  private refreshEnvironment(): void {
+    const env = this.environment;
+    if (!env) { this.envMult = { edge: 1, node: 1 }; this.envDrive = { speed: 1, headway: 1 }; this.envVolume = 1; return; }
+    const c = env.clockAt(this.t);
+    this.envMult = env.multipliers(c); this.envDrive = env.driving(c); this.envVolume = env.volumeScale(c);
+  }
 
   *vehicles(): IterableIterator<Vehicle> {
     for (const el of this.lanes) for (const l of el) for (const v of l) yield v;
@@ -126,7 +152,10 @@ export class Sim {
 
   run(steps: number): void { for (let i = 0; i < steps; i++) this.step(); }
 
-  private desired(v: Vehicle, e: NetEdge): number { return freeSpeed(e) * v.v0Factor; }
+  private desired(v: Vehicle, e: NetEdge): number { return freeSpeed(e) * v.v0Factor * this.envDrive.speed; }
+
+  /** IDM parameters of a vehicle under the current weather and light. */
+  private idmFor(v: Vehicle, e: NetEdge): IdmParams { return { ...v.p, v0: this.desired(v, e), T: v.p.T * this.envDrive.headway }; }
 
   /** Gap and speed of whatever constrains vehicle `v` at `pos` in `lane` of edge `ei`. */
   private ahead(v: Vehicle, ei: number, lane: number, pos: number, commit: boolean): { gap: number; speed: number } {
@@ -148,12 +177,11 @@ export class Sim {
 
   private accelIn(v: Vehicle, ei: number, lane: number, pos: number, speed: number, commit = false): number {
     const { gap, speed: ls } = this.ahead(v, ei, lane, pos, commit);
-    const p: IdmParams = { ...v.p, v0: this.desired(v, this.graph.edges[ei]) };
-    return idmAccel(p, speed, gap, ls);
+    return idmAccel(this.idmFor(v, this.graph.edges[ei]), speed, gap, ls);
   }
 
   private spawn(): void {
-    this.pending = Math.min(100, this.pending + this.demand.spawnCount(this.dt));
+    this.pending = Math.min(100, this.pending + this.demand.spawnCount(this.dt * this.envVolume));
     let attempts = this.pending;
     while (attempts-- > 0 && this.pending > 0) {
       const route = this.demand.pickTrip();
@@ -203,7 +231,7 @@ export class Sim {
             const e = this.graph.edges[ei];
             const fol = (f: Vehicle, ldr: Vehicle | undefined): number => {
               const gap = ldr ? ldr.pos - ldr.len - f.pos : Infinity;
-              return idmAccel({ ...f.p, v0: this.desired(f, e) }, f.speed, gap, ldr ? ldr.speed : 0);
+              return idmAccel(this.idmFor(f, e), f.speed, gap, ldr ? ldr.speed : 0);
             };
             const oldFol = neighbors(el[li], v.pos, v).follower;
             const oldLeader = neighbors(el[li], v.pos, v).leader;
@@ -230,6 +258,7 @@ export class Sim {
 
   step(): void {
     const dt = this.dt;
+    if (this.environment) this.refreshEnvironment();
     this.spawn();
     this.laneChanges();
 
@@ -273,8 +302,8 @@ export class Sim {
     const m = this.crashModel;
     v.crashAt = undefined; v.crashKind = undefined;
     if (!m) return;
-    const pe = m.edgeProb[ei] ?? 0;
-    const pn = v.ri < v.route.length - 1 ? m.nodeProb[ei] ?? 0 : 0; // no node crash on the last edge
+    const pe = (m.edgeProb[ei] ?? 0) * this.envMult.edge;
+    const pn = (v.ri < v.route.length - 1 ? m.nodeProb[ei] ?? 0 : 0) * this.envMult.node; // no node crash on the last edge
     this.expectedCrashes += pe + pn;
     const sc = this.crashScale;
     if (sc <= 0) return;
