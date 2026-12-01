@@ -5,7 +5,13 @@ import { buildNetwork, type Network } from './data/network';
 import { Sim } from './sim/sim';
 import { VehicleLayer } from './map/vehicles';
 import { RoadOverlay } from './map/overlay';
-import { initControls, initialControlState, type CountsAction } from './ui/controls';
+import { initControls, initialControlState, type CountsAction, type CrashAction } from './ui/controls';
+import { fetchTdotCrashes, parseCrashesFile, observationYears, TDOT_SERVICE_YEARS, type CrashRecord } from './data/crashes';
+import { matchCrashes, computeRates, adjustRatesForEdits, expectedCrashesPerYear, severityDistribution, type CrashMatch, type CrashRates } from './sim/crashrisk';
+import { buildCrashModel, type CrashModel } from './sim/incidents';
+import { buildGraph, type Graph } from './sim/graph';
+import { CrashMarkers } from './map/crashes';
+import { CRASH_SCALES, crashLoadSummary, crashCompareNote, describeEditEffects } from './ui/crashtext';
 import { fetchTdotCounts, parseCountsFile, type CountSegment } from './data/tdot';
 import type { BBox } from './data/overpass';
 import { matchCounts, fillEstimates } from './sim/counts';
@@ -27,6 +33,7 @@ const controlState = initialControlState();
 
 let stopLoop: (() => void) | null = null;
 const vehicleLayer = new VehicleLayer(map);
+const crashMarkers = new CrashMarkers(map);
 
 let editor: Editor | null = null;
 let area = '';
@@ -41,7 +48,43 @@ let countsMatch: { measured: Record<string, number>; aadt: Record<string, number
 let countsAbort: AbortController | null = null;
 // Identifies the counts and calibration behind the saved baseline. null means unknown (restored or imported).
 let baselineSig: string | null = null;
-const demandSig = () => `${countSegments?.length ?? 0}|${calib?.baseVehPerHour ?? 0}`;
+const demandSig = () => `${countSegments?.length ?? 0}|${calib?.baseVehPerHour ?? 0}|${crashData?.length ?? 0}|${crashScale()}`;
+
+// Crash state. Records are kept as downloaded. Base rates are computed once on the ORIGINAL imported
+// network (editor.baseNet) and adjusted for edits (CMFs) each time the sim is rebuilt.
+let crashData: CrashRecord[] | null = null;
+let crashYears = 1;
+let crashPeriod = '';
+let crashAbort: AbortController | null = null;
+let crashCache: { net: Network; data: CrashRecord[]; counts: CountSegment[] | null; match: CrashMatch; rates: CrashRates } | null = null;
+let crashPerYear: number | null = null;
+const crashScale = () => CRASH_SCALES[controlState.crashScaleIndex] ?? 1;
+
+function baseCrashRates(): { match: CrashMatch; rates: CrashRates } | null {
+  if (!editor || !crashData) return null;
+  const base = editor.baseNet;
+  if (crashCache && crashCache.net === base && crashCache.data === crashData && crashCache.counts === countSegments) return crashCache;
+  const aadt = fillEstimates(base, countSegments ? matchCounts(base, countSegments).aadt : {}).aadt;
+  const match = matchCrashes(base, crashData);
+  crashCache = { net: base, data: crashData, counts: countSegments, match, rates: computeRates(base, match, aadt, crashYears) };
+  return crashCache;
+}
+
+/** Crash model and modeled crashes per year for a (possibly edited) network, or null without crash data. */
+function crashFor(net: Network, graph: Graph): { model: CrashModel; perYear: number } | null {
+  const b = baseCrashRates();
+  if (!b || !editor) return null;
+  const rates = adjustRatesForEdits(editor.baseNet, net, b.rates);
+  const aadt = countsMatch?.aadt ?? fillEstimates(net, {}).aadt;
+  const model = buildCrashModel(graph, net, rates, { frequencyScale: crashScale(), severityMix: severityDistribution(b.match) });
+  return { model, perYear: expectedCrashesPerYear(net, rates, aadt) };
+}
+
+/** Crash options for runScenario (Baseline and Compare). */
+function crashRunOpts(net: Network) {
+  const c = crashFor(net, buildGraph(net));
+  return c ? { crashModel: c.model, frequencyScale: crashScale(), crashesPerYear: c.perYear } : {};
+}
 let calib: { baseVehPerHour: number; nodeBias: Map<number, number> } | null = null;
 
 /** Demand options for the live sim and for Baseline/Compare runs. */
@@ -61,6 +104,9 @@ function startSim(net: Network): void {
   stopLoop?.();
   rematchCounts(net);
   const sim = new Sim(net, demandOpts());
+  const crash = crashFor(net, sim.graph);
+  if (crash) sim.crashModel = crash.model;
+  crashPerYear = crash ? crash.perYear : null;
   if (editor) sim.intersections.timing = { ...editor.timing };
   const overlay = new RoadOverlay(map, net);
   const panel = document.getElementById('controls')!;
@@ -69,7 +115,10 @@ function startSim(net: Network): void {
     onOverlay: (m) => { overlay.setMode(m); overlay.update(sim); },
     onToggleVehicles: (s) => { vehicleLayer.visible = s; },
     onCounts,
+    onCrashes,
+    crashesPerYear: () => crashPerYear,
   }, controlState);
+  crashMarkers.updateLive(crash ? sim.crashStats() : null);
   let last = performance.now(), sinceUi = 0, raf = 0;
   const frame = (now: number) => {
     const dt = Math.min(0.1, (now - last) / 1000);
@@ -77,7 +126,7 @@ function startSim(net: Network): void {
     sim.advance(dt);
     vehicleLayer.draw(sim);
     sinceUi += dt;
-    if (sinceUi >= 1 && !sim.paused) { sinceUi = 0; overlay.update(sim); ui.updateStats(); }
+    if (sinceUi >= 1 && !sim.paused) { sinceUi = 0; overlay.update(sim); ui.updateStats(); crashMarkers.updateLive(sim.crashModel ? sim.crashStats() : null); }
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
@@ -97,6 +146,7 @@ function applyEdits(): void {
   drawNetwork(map, editor.net);
   startSim(editor.net);
   persist();
+  if (crashData) { const note = describeEditEffects(editor.baseNet, editor.net); if (note) setStatus(note); }
 }
 
 const runAsync = (label: string, fn: () => void) => {
@@ -177,6 +227,60 @@ function onCounts(a: CountsAction): void {
   }
 }
 
+function useCrashes(records: CrashRecord[], years: number, period: string, prefix: string): void {
+  if (!editor) return;
+  crashData = records; crashYears = years; crashPeriod = period;
+  crashMarkers.setHistory(records);
+  crashMarkers.setVisible(controlState.showCrashMarkers);
+  startSim(editor.net);
+  const b = baseCrashRates()!;
+  setStatus(`${prefix} ${crashLoadSummary({ total: records.length, matched: b.match.matched, perYear: crashPerYear ?? 0, years, period })}`);
+}
+
+function loadCrashesFile(): void {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,.geojson,.csv,application/json,application/geo+json,text/csv';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const recs = parseCrashesFile(await file.text());
+      const years = observationYears(recs);
+      useCrashes(recs, years, `${years.toFixed(1)} years of records`, `${file.name}:`);
+    } catch (e) { setStatus('Crashes file: ' + (e as Error).message); }
+  };
+  input.click();
+}
+
+function onCrashes(a: CrashAction): void {
+  if (a === 'markers') { crashMarkers.setVisible(controlState.showCrashMarkers); return; }
+  if (!editor || !importBBox) { setStatus('Import roads first, then load crashes.'); return; }
+  if (a === 'tdot') {
+    const bbox = importBBox;
+    crashAbort?.abort();
+    const ctl = crashAbort = new AbortController();
+    setStatus('Downloading TDOT crash records...');
+    fetchTdotCrashes(bbox, fetch, ctl.signal, {
+      onRetry: (r) => { if (!ctl.signal.aborted) setStatus(`TDOT crash service busy (${r.reason}). Retrying, try ${r.attempt} of ${r.attempts}...`); },
+    })
+      .then((recs) => {
+        if (ctl.signal.aborted || importBBox !== bbox) return;
+        if (!recs.length) { setStatus('TDOT returned no crashes here (crash records cover Tennessee only). Try Crashes > File.'); return; }
+        useCrashes(recs, TDOT_SERVICE_YEARS, 'Jan 2021 to Jan 2025', 'Downloaded.');
+      })
+      .catch((e) => { if (ctl.signal.aborted || importBBox !== bbox) return; setStatus(`${(e as Error).message}. You can load a crashes file instead (Crashes > File).`); });
+  } else if (a === 'file') {
+    loadCrashesFile();
+  } else {
+    crashAbort?.abort();
+    crashData = null; crashCache = null;
+    crashMarkers.clear();
+    startSim(editor.net);
+    setStatus('Crashes cleared. The simulation runs without crashes.');
+  }
+}
+
 function exportScenario(): void {
   if (!editor) return;
   const blob = new Blob([serializeScenario({ version: 1, area, ops: editor.log, baseline })], { type: 'application/json' });
@@ -217,7 +321,7 @@ function startEditing(net: Network, bbox: ReturnType<typeof getBBox>): void {
   destroyToolbar = initToolbar(document.getElementById('toolbar')!, map, editor, {
     onChange: applyEdits,
     onBaseline: () => runAsync('Running baseline...', () => {
-      baseline = runScenario(editor!.net, { timing: editor!.timing, level: controlState.level, ...demandOpts() });
+      baseline = runScenario(editor!.net, { timing: editor!.timing, level: controlState.level, ...demandOpts(), ...crashRunOpts(editor!.net) });
       baselineSig = demandSig();
       persist();
       setStatus(`Baseline saved: avg ${baseline.avgSpeedKmh.toFixed(1)} km/h, delay ${(baseline.totalDelay / 60).toFixed(1)} min.`);
@@ -225,9 +329,9 @@ function startEditing(net: Network, bbox: ReturnType<typeof getBBox>): void {
     onCompare: () => {
       if (!baseline) { setStatus('Tap Baseline first, then edit, then Compare.'); return; }
       runAsync('Running comparison...', () => {
-        const now = runScenario(editor!.net, { timing: editor!.timing, level: controlState.level, ...demandOpts() });
+        const now = runScenario(editor!.net, { timing: editor!.timing, level: controlState.level, ...demandOpts(), ...crashRunOpts(editor!.net) });
         const warn = baselineSig === demandSig() ? '' : ' Warning: the baseline may have used different counts or calibration, so demand can differ. Re-run Baseline to be sure.';
-        setStatus(formatDelta(compareRuns(baseline!, now)) + warn);
+        setStatus(formatDelta(compareRuns(baseline!, now)) + (now.crashes !== undefined ? ' ' + crashCompareNote(crashScale()) : '') + warn);
       });
     },
     onMode: (m) => { editMode = m; },
@@ -248,6 +352,8 @@ document.getElementById('import')!.addEventListener('click', async () => {
     const draw = () => {
       importBBox = bbox;
       countsAbort?.abort();
+      crashAbort?.abort();
+      crashData = null; crashCache = null; crashMarkers.clear();
       countSegments = null; countsMatch = null; calib = null;
       startEditing(net, bbox);
     };
