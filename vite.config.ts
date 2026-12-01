@@ -1,7 +1,9 @@
 import { defineConfig } from 'vitest/config';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+// Production is served from https://<user>.github.io/Traffic-Sim/; dev stays at root.
+export default defineConfig(({ command }) => ({
+  base: command === 'build' ? '/Traffic-Sim/' : '/',
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
@@ -12,4 +14,4 @@ export default defineConfig({
     }),
   ],
   test: { include: ['tests/**/*.test.ts'] },
-});
+}));

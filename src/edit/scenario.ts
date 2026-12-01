@@ -1,16 +1,24 @@
 import type { Network } from '../data/network';
 import type { SignalTiming } from '../sim/intersections';
-import { Sim } from '../sim/sim';
+import { Sim, type SimOptions } from '../sim/sim';
 import type { EditOp } from './editor';
 
 export interface RunResult { avgSpeedKmh: number; totalDelay: number; completed: number }
 export interface Scenario { version: 1; area: string; ops: EditOp[]; baseline: RunResult | null }
 
-export interface RunOptions { seconds?: number; seed?: number; level?: number; timing?: SignalTiming }
+export interface RunOptions {
+  seconds?: number; seed?: number; level?: number; timing?: SignalTiming;
+  aadt?: Record<string, number>; baseVehPerHour?: number; nodeBias?: Map<number, number>;
+}
 
 /** Run the simulation headless for a fixed time and return averaged metrics. */
 export function runScenario(net: Network, opts: RunOptions = {}): RunResult {
-  const sim = new Sim(net, opts.level === undefined ? { seed: opts.seed ?? 1 } : { seed: opts.seed ?? 1, level: opts.level });
+  const simOpts: SimOptions = { seed: opts.seed ?? 1 };
+  if (opts.level !== undefined) simOpts.level = opts.level;
+  if (opts.aadt) simOpts.aadt = opts.aadt;
+  if (opts.baseVehPerHour !== undefined) simOpts.baseVehPerHour = opts.baseVehPerHour;
+  if (opts.nodeBias) simOpts.nodeBias = opts.nodeBias;
+  const sim = new Sim(net, simOpts);
   if (opts.timing) sim.intersections.timing = { ...opts.timing };
   const seconds = opts.seconds ?? 300;
   let sum = 0, samples = 0, nextSample = 10;
