@@ -20,8 +20,8 @@ export function createMap(container: string | HTMLElement): MapLibreMap {
       },
       layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
     },
-    center: [-98.5, 39.8],
-    zoom: 4,
+    center: [-86.2911, 36.2081], // Lebanon, Tennessee
+    zoom: 13,
     pitchWithRotate: false,
     touchPitch: false,
     dragRotate: false,
