@@ -1,7 +1,7 @@
 import type { Network, NetEdge, LngLat } from '../data/network';
 import { buildGraph, freeSpeed, type Graph } from './graph';
 import { Demand, type DemandOptions } from './demand';
-import { Intersections } from './intersections';
+import { Intersections, approachBearing } from './intersections';
 import { idmAccel } from './idm';
 import { fits, mobil, neighbors } from './lanes';
 import { Metrics } from './metrics';
@@ -29,7 +29,7 @@ export interface SimStats {
 const VEH_LEN = 4.5;
 const MIN_ENTRY_GAP = 0.5;
 const REAR_END_RANGE = 12; // m, a follower closer than this behind a crash is involved
-const NODE_PARTNER_RANGE = 10; // m from the stop line, lead vehicle of another approach is involved
+const NODE_PARTNER_RANGE = 10; // m from the stop line, lead vehicle of a crossing, unobstructed approach is involved
 
 interface Incident { id: number; until: number; entry: CrashLogEntry; wrecks: { v: Vehicle; edge: number }[] }
 
@@ -332,7 +332,11 @@ export class Sim {
             for (const oi of this.graph.inc.get(edge.to) ?? []) {
               if (oi === ei) continue;
               const olen = this.graph.edges[oi].length;
-              const other = this.lanes[oi].map((l) => l[0]).find((x) => x && !x.crashed && olen - x.pos < NODE_PARTNER_RANGE);
+              // Only a crossing approach (45 to 135 degrees off) whose lead vehicle is not held at a red or stop is involved.
+              let turn = Math.abs(approachBearing(this.graph.edges[oi]) - approachBearing(edge)) % 360;
+              if (turn > 180) turn = 360 - turn;
+              if (turn < 45 || turn > 135) continue;
+              const other = this.lanes[oi].map((l) => l[0]).find((x) => x && !x.crashed && olen - x.pos < NODE_PARTNER_RANGE && !this.intersections.blocked(x, oi, this.t, this.dt, false));
               if (!other) continue;
               other.speed = 0; other.acc = 0; other.crashAt = undefined; other.crashKind = undefined;
               other.crashed = { until, severity, id };

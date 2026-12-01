@@ -74,7 +74,7 @@ export function formatDelta(d: Delta): string {
   const sign = (v: number, digits: number) => (v >= 0 ? '+' : '') + v.toFixed(digits);
   let text = `(fixed seed, completed trips only) Avg speed ${sign(d.avgSpeedKmh, 1)} km/h, total delay ${sign(d.totalDelay / 60, 1)} min, trips ${sign(d.completed, 0)}`;
   if (d.riskPct !== undefined) {
-    text += `, modeled crashes/yr ${d.crashesPerYear !== undefined ? sign(d.crashesPerYear, 1) : 'n/a'}, simulated risk ${sign(d.riskPct, 1)}%, crash delay ${sign(d.crashDelayMin ?? 0, 1)} min (approximate CMF)`;
+    text += `, modeled crashes/yr ${d.crashesPerYear !== undefined ? sign(d.crashesPerYear, 1) : 'n/a'}, simulated risk ${sign(d.riskPct, 1)}%, crash-area delay (approx.) ${sign(d.crashDelayMin ?? 0, 1)} min (approximate CMF)`;
   }
   return text;
 }

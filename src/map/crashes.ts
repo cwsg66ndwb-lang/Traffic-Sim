@@ -11,10 +11,27 @@ export class CrashMarkers {
   private live: ReturnType<typeof incidentsToGeoJSON> = EMPTY;
   private visible = true;
   private wired = false;
+  private pending = new Map<string, any>();
+  private visibilityPending = false;
 
   constructor(private map: MapLibreMap) {
     // Layers can only be added once the style has loaded. ensure() is idempotent.
     if (map.isStyleLoaded()) this.ensure(); else map.once('load', () => this.ensure());
+    // isStyleLoaded() is false while tiles load, so updates that arrive then are re-sent when the map goes idle.
+    map.on('idle', () => this.flush());
+  }
+
+  private flush(): void {
+    if (!this.pending.size && !this.visibilityPending) return;
+    if (!this.ensure()) return;
+    for (const [id, data] of this.pending) (this.map.getSource(id) as GeoJSONSource | undefined)?.setData(data);
+    this.pending.clear();
+    if (this.visibilityPending) this.applyVisibility();
+  }
+
+  private applyVisibility(): void {
+    this.visibilityPending = false;
+    if (this.map.getLayer('crash-history')) this.map.setLayoutProperty('crash-history', 'visibility', this.visible ? 'visible' : 'none');
   }
 
   private ensure(): boolean {
@@ -62,7 +79,8 @@ export class CrashMarkers {
   }
 
   private push(id: string, data: any): void {
-    if (!this.ensure()) return;
+    if (!this.ensure()) { this.pending.set(id, data); return; }
+    this.pending.delete(id);
     (this.map.getSource(id) as GeoJSONSource | undefined)?.setData(data);
   }
 
@@ -73,7 +91,7 @@ export class CrashMarkers {
 
   setVisible(show: boolean): void {
     this.visible = show;
-    if (this.ensure() && this.map.getLayer('crash-history')) this.map.setLayoutProperty('crash-history', 'visibility', show ? 'visible' : 'none');
+    if (this.ensure()) this.applyVisibility(); else this.visibilityPending = true;
   }
 
   /** Update active incident markers. Call about once per second. */

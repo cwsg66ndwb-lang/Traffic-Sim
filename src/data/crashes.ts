@@ -141,8 +141,9 @@ export async function fetchTdotCrashes(
   b: BBox,
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
-  retry: RetryOptions = {},
+  options: RetryOptions & { onTruncated?: (records: number) => void } = {},
 ): Promise<CrashRecord[]> {
+  const { onTruncated, ...retry } = options;
   const features: any[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
     let res: Response;
@@ -167,6 +168,7 @@ export async function fetchTdotCrashes(
     features.push(...json.features);
     const more = json.exceededTransferLimit === true || json.properties?.exceededTransferLimit === true;
     if (!more || json.features.length === 0) break;
+    if (page === MAX_PAGES - 1) onTruncated?.(features.length);
   }
   return featuresToCrashes(features);
 }

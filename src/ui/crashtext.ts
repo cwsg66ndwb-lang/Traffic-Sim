@@ -60,15 +60,16 @@ export function crashStatsText(s: CrashStats, perYear: number | null, scale: num
   const out: string[] = [];
   if (perYear !== null) out.push(`Crashes/yr (model) ${perYear.toFixed(perYear < 10 ? 1 : 0)}`);
   out.push(scale > 1 ? `Sim crashes ${s.count}, frequency x${scale}, not a forecast` : `Sim crashes ${s.count} (x1)`);
-  out.push(`Crash delay ${s.blockedDelayMinutes.toFixed(1)} min`);
+  out.push(`Crash-area delay (approx., includes red lights) ${s.blockedDelayMinutes.toFixed(1)} min`);
   return out;
 }
 
 /** Status line after crash data is loaded. */
-export function crashLoadSummary(o: { total: number; matched: number; perYear: number; years: number; period: string }): string {
+export function crashLoadSummary(o: { total: number; matched: number; perYear: number; years: number; period: string; hasCounts?: boolean }): string {
   const reported = o.matched / o.years;
+  const note = o.hasCounts ? '' : ' Traffic volumes are estimated from road class (no counts loaded), so this comparison is rough.';
   return `Loaded ${o.total} crashes (${o.period}), ${o.matched} matched to roads. ` +
-    `Model estimate ${o.perYear.toFixed(1)} crashes/yr in this area (vs ${reported.toFixed(1)}/yr reported).`;
+    `Model estimate ${o.perYear.toFixed(1)} crashes/yr in this area (vs ${reported.toFixed(1)}/yr reported).${note}`;
 }
 
 /** Note appended to Compare output when crashes are modeled. */

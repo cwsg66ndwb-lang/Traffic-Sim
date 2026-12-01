@@ -35,13 +35,14 @@ describe('crash text helpers', () => {
     expect(live.features.length).toBe(1);
   });
   it('labels frequency scaling and the model figure', () => {
-    expect(crashStatsText(stats(), 12.34, 1)).toEqual(['Crashes/yr (model) 12', 'Sim crashes 3 (x1)', 'Crash delay 1.5 min']);
+    expect(crashStatsText(stats(), 12.34, 1)).toEqual(['Crashes/yr (model) 12', 'Sim crashes 3 (x1)', 'Crash-area delay (approx., includes red lights) 1.5 min']);
     expect(crashStatsText(stats(), null, 100)[0]).toBe('Sim crashes 3, frequency x100, not a forecast');
     expect(CRASH_SCALES).toEqual([1, 10, 100, 1000]);
   });
   it('summarises a load and the compare note', () => {
-    const t = crashLoadSummary({ total: 100, matched: 80, perYear: 25.04, years: 4, period: 'Jan 2021 to Jan 2025' });
+    const t = crashLoadSummary({ total: 100, matched: 80, perYear: 25.04, years: 4, period: 'Jan 2021 to Jan 2025', hasCounts: true });
     expect(t).toBe('Loaded 100 crashes (Jan 2021 to Jan 2025), 80 matched to roads. Model estimate 25.0 crashes/yr in this area (vs 20.0/yr reported).');
+    expect(crashLoadSummary({ total: 100, matched: 80, perYear: 25, years: 4, period: 'p' })).toContain('estimated from road class');
     expect(crashCompareNote(10)).toContain('approximate');
     expect(crashCompareNote(10)).toContain('x10');
   });

@@ -234,7 +234,7 @@ function useCrashes(records: CrashRecord[], years: number, period: string, prefi
   crashMarkers.setVisible(controlState.showCrashMarkers);
   startSim(editor.net);
   const b = baseCrashRates()!;
-  setStatus(`${prefix} ${crashLoadSummary({ total: records.length, matched: b.match.matched, perYear: crashPerYear ?? 0, years, period })}`);
+  setStatus(`${prefix} ${crashLoadSummary({ total: records.length, matched: b.match.matched, perYear: crashPerYear ?? 0, years, period, hasCounts: !!countSegments })}`);
 }
 
 function loadCrashesFile(): void {
@@ -244,8 +244,11 @@ function loadCrashesFile(): void {
   input.onchange = async () => {
     const file = input.files?.[0];
     if (!file) return;
+    const bbox = importBBox;
     try {
-      const recs = parseCrashesFile(await file.text());
+      const text = await file.text();
+      if (importBBox !== bbox) return; // a new area was imported while the file was read
+      const recs = parseCrashesFile(text);
       const years = observationYears(recs);
       useCrashes(recs, years, `${years.toFixed(1)} years of records`, `${file.name}:`);
     } catch (e) { setStatus('Crashes file: ' + (e as Error).message); }
@@ -261,13 +264,16 @@ function onCrashes(a: CrashAction): void {
     crashAbort?.abort();
     const ctl = crashAbort = new AbortController();
     setStatus('Downloading TDOT crash records...');
+    let truncated = false;
     fetchTdotCrashes(bbox, fetch, ctl.signal, {
+      onTruncated: () => { truncated = true; },
       onRetry: (r) => { if (!ctl.signal.aborted) setStatus(`TDOT crash service busy (${r.reason}). Retrying, try ${r.attempt} of ${r.attempts}...`); },
     })
       .then((recs) => {
         if (ctl.signal.aborted || importBBox !== bbox) return;
         if (!recs.length) { setStatus('TDOT returned no crashes here (crash records cover Tennessee only). Try Crashes > File.'); return; }
         useCrashes(recs, TDOT_SERVICE_YEARS, 'Jan 2021 to Jan 2025', 'Downloaded.');
+        if (truncated) setStatus(`Warning: the area has more crashes than the ${recs.length} loaded (download limit), so modeled rates are too low. Use a smaller area. ${statusEl.textContent}`);
       })
       .catch((e) => { if (ctl.signal.aborted || importBBox !== bbox) return; setStatus(`${(e as Error).message}. You can load a crashes file instead (Crashes > File).`); });
   } else if (a === 'file') {
@@ -330,7 +336,7 @@ function startEditing(net: Network, bbox: ReturnType<typeof getBBox>): void {
       if (!baseline) { setStatus('Tap Baseline first, then edit, then Compare.'); return; }
       runAsync('Running comparison...', () => {
         const now = runScenario(editor!.net, { timing: editor!.timing, level: controlState.level, ...demandOpts(), ...crashRunOpts(editor!.net) });
-        const warn = baselineSig === demandSig() ? '' : ' Warning: the baseline may have used different counts or calibration, so demand can differ. Re-run Baseline to be sure.';
+        const warn = baselineSig === demandSig() ? '' : ' Warning: the baseline may have used different counts, calibration or crash frequency, so results can differ. Re-run Baseline to be sure.';
         setStatus(formatDelta(compareRuns(baseline!, now)) + (now.crashes !== undefined ? ' ' + crashCompareNote(crashScale()) : '') + warn);
       });
     },

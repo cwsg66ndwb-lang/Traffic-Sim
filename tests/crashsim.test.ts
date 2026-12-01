@@ -144,32 +144,80 @@ describe('crash incidents', () => {
     expect(zero.metrics.totalDelay).toBe(plain.metrics.totalDelay);
     expect(zero.stats()).toEqual(plain.stats());
     expect(zero.crashStats().count).toBe(0);
-    // enabling crashes does not change spawn randomness
-    const on = new Sim(net, { seed: 11, level: 3, crashes: m });
+    // a model that never fires leaves spawning and all traffic untouched
+    const tiny = model(net, Object.fromEntries(edgeIdxOf(net).map((i) => [i, 1e-12])), Object.fromEntries(edgeIdxOf(net).map((i) => [i, 1e-12])));
+    const on = new Sim(net, { seed: 11, level: 3, crashes: tiny });
     on.run(3000);
-    expect(on.crashStats().count).toBeGreaterThan(0);
+    expect(on.crashStats().count).toBe(0);
+    expect(on.spawned).toBe(plain.spawned);
+    expect(on.stats()).toEqual(plain.stats());
+    // and an active model spawns the same vehicles until the first crash
+    const live = new Sim(net, { seed: 11, level: 3, crashes: m });
+    live.run(3000);
+    expect(live.crashStats().count).toBeGreaterThan(0);
   });
 
   it('expected crashes scale with traversals and ignore the frequency scale', () => {
     const net = buildNetwork(road(3, 1));
     const run = (scale: number, seconds: number) => {
-      const sim = new Sim(net, { seed: 5, level: 1, crashes: model(net, { 0: 1e-3, 1: 1e-3, 2: 1e-3 }) });
+      const sim = new Sim(net, { seed: 5, level: 1, crashes: model(net, { 0: 1e-9, 1: 1e-9, 2: 1e-9 }) });
       sim.setCrashFrequency(scale);
       while (sim.t < seconds) sim.step();
-      return sim.crashStats().expected;
+      return sim.crashStats();
     };
     const a = run(0, 1200);
-    expect(a).toBeGreaterThan(0);
-    expect(run(0.5, 1200)).toBeCloseTo(a, 12); // scaling does not change traffic until a crash occurs; probabilities are tiny
-    expect(run(0, 2400)).toBeGreaterThan(a * 1.5);
+    expect(a.expected).toBeGreaterThan(0);
+    const b = run(0.5, 1200);
+    expect(b.count).toBe(0); // probabilities are tiny, so traffic is identical
+    expect(b.expected).toBeCloseTo(a.expected, 12);
+    expect(run(0, 2400).expected).toBeGreaterThan(a.expected * 1.5);
 
-    // exactly proportional to traversals: one edge, known probability
+    // edge 0 is only entered at spawn, so expected / p is the number of draws, at most the spawned vehicles
     const sim = new Sim(net, { seed: 5, level: 1, crashes: model(net, { 0: 0.25 }) });
     sim.setCrashFrequency(0);
-    sim.run(5000); // vehicles that already drew a crash may still crash, then it clears
-    const starts = [...sim.vehicles()].length + sim.metrics.completed;
-    expect(sim.crashStats().expected % 0.25).toBeCloseTo(0, 9);
-    expect(starts).toBeGreaterThan(0);
+    sim.run(5000);
+    const draws = sim.crashStats().expected / 0.25;
+    expect(draws).toBeGreaterThan(0);
+    expect(draws).toBeCloseTo(Math.round(draws), 9);
+    expect(draws).toBeLessThanOrEqual(sim.spawned);
+  });
+
+  it('node crash involves only a crossing, unobstructed approach', () => {
+    const els: any[] = [
+      { type: 'node', id: 1, lat: 40, lon: -75.004 }, { type: 'node', id: 2, lat: 40, lon: -75 },
+      { type: 'node', id: 3, lat: 40, lon: -74.996 }, { type: 'node', id: 4, lat: 39.996, lon: -75 },
+      { type: 'way', id: 100, nodes: [1, 2, 3], tags: { highway: 'secondary', oneway: 'yes' } },
+      { type: 'way', id: 101, nodes: [4, 2], tags: { highway: 'secondary', oneway: 'yes' } },
+    ];
+    const net = buildNetwork({ elements: els } as OverpassResponse);
+    const ei = net.edges.findIndex((e) => e.from === 1 && e.to === 2);
+    let max = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const sim = new Sim(net, { seed, level: 6, crashes: model(net, {}, { [ei]: 1 }, { maxActive: 1 }) });
+      for (let i = 0; i < 2500; i++) sim.step();
+      for (const l of sim.crashStats().log) {
+        max = Math.max(max, l.vehicles);
+        const wrecks = [...sim.vehicles()].filter((v) => v.crashed?.id === l.id);
+        if (!l.cleared) expect(wrecks.length).toBe(l.vehicles);
+      }
+    }
+    expect(max).toBeLessThanOrEqual(2);
+  });
+
+  it('a rear-end crash involves the close follower and counts two vehicles', () => {
+    const net = buildNetwork(road(3, 1));
+    const sim = new Sim(net, { seed: 3, level: 1.5, crashes: model(net, {}, {}, { maxActive: 1 }) });
+    let lead = sim.lanes[1][0][0];
+    for (let i = 0; i < 3000 && !(lead && lead.pos > 30 && sim.lanes[1][0].length === 1); i++) { sim.step(); lead = sim.lanes[1][0][0]; }
+    expect(lead && lead.pos > 30 && sim.lanes[1][0].length === 1).toBe(true);
+    const follower = { ...lead, id: 99999, pos: lead.pos - lead.len - 3, crashAt: undefined, crashKind: undefined };
+    sim.lanes[1][0].push(follower);
+    lead.crashAt = lead.pos; lead.crashKind = 'segment';
+    sim.step();
+    const log = sim.crashStats().log;
+    expect(log.length).toBe(1);
+    expect(log[0].vehicles).toBe(2);
+    expect(follower.crashed).toBeDefined();
   });
 
   it('respects maxActive', () => {
@@ -237,7 +285,7 @@ describe('scenario with crashes', () => {
     const text = formatDelta(d);
     expect(text).toContain('modeled crashes/yr +2.0');
     expect(text).toContain('simulated risk +10.0%');
-    expect(text).toContain('crash delay +2.0 min');
+    expect(text).toContain('crash-area delay (approx.) +2.0 min');
     expect(text).toContain('approximate CMF');
 
     const old = formatDelta(compareRuns({ avgSpeedKmh: 20, totalDelay: 100, completed: 5 }, { avgSpeedKmh: 25, totalDelay: 60, completed: 7 }));
