@@ -1,5 +1,6 @@
 import type { LngLat } from './network';
 import type { BBox } from './overpass';
+import { fetchWithRetry, HttpError, type RetryOptions } from './http';
 
 /**
  * One piece of DOT count data. Line segments (TDOT Traffic Lines, GeoJSON files) have two or more
@@ -93,16 +94,18 @@ export async function fetchTdotCounts(
   b: BBox,
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
+  retry: RetryOptions = {},
 ): Promise<CountSegment[]> {
   const features: any[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
     let res: Response;
     try {
-      res = await fetchImpl(buildTrafficLinesUrl(b, page * PAGE_SIZE), { signal, headers: { Accept: 'application/json' } });
+      res = await fetchWithRetry([buildTrafficLinesUrl(b, page * PAGE_SIZE)], { signal, headers: { Accept: 'application/json' } }, { ...retry, fetchImpl });
     } catch (e) {
+      if (signal?.aborted || (e as Error).name === 'AbortError') throw e;
+      if (e instanceof HttpError && e.status !== undefined) throw new Error(`TDOT traffic service error ${e.status}`);
       throw new Error('Network error contacting TDOT traffic service: ' + (e as Error).message);
     }
-    if (!res.ok) throw new Error(`TDOT traffic service error ${res.status}`);
     let json: any;
     try {
       json = await res.json();

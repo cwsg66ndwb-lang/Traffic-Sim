@@ -149,7 +149,9 @@ function onCounts(a: CountsAction): void {
     countsAbort?.abort();
     const ctl = countsAbort = new AbortController();
     setStatus('Downloading TDOT traffic counts...');
-    fetchTdotCounts(bbox, fetch, ctl.signal)
+    fetchTdotCounts(bbox, fetch, ctl.signal, {
+      onRetry: (r) => { if (!ctl.signal.aborted) setStatus(`TDOT service busy (${r.reason}). Retrying, try ${r.attempt} of ${r.attempts}...`); },
+    })
       .then((segs) => {
         if (ctl.signal.aborted || importBBox !== bbox) return;
         if (!segs.length) { setStatus('TDOT returned no count segments here (counts cover Tennessee only). Try Counts > File.'); return; }
@@ -239,7 +241,9 @@ document.getElementById('import')!.addEventListener('click', async () => {
   setStatus('Importing roads...');
   try {
     const bbox = getBBox(map);
-    const data = await fetchRoads(bbox);
+    const data = await fetchRoads(bbox, undefined, {
+      onRetry: (r) => setStatus(`Map data service busy (${r.reason}). Retrying, try ${r.attempt} of ${r.attempts}...`),
+    });
     const net = buildNetwork(data);
     const draw = () => {
       importBBox = bbox;
