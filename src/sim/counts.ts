@@ -11,6 +11,7 @@ export const DEFAULT_MATCH: MatchOptions = { maxDist: 25, maxAngle: 30, cell: 10
 
 export interface MatchResult {
   aadt: Record<string, number>; // per directed edge id
+  counted: Record<string, number>; // subset of aadt matched to measured counts (not DOT estimates)
   matched: number;
   total: number;
 }
@@ -68,9 +69,9 @@ export function matchCounts(net: Network, segments: CountSegment[], opts: Partia
   const proj = projector(net, segments);
   const grid = new Map<string, Piece[]>();
   const key = (cx: number, cy: number) => cx + ',' + cy;
-  const points: { p: XY; aadt: number }[] = [];
+  const points: { p: XY; aadt: number; counted: boolean }[] = [];
   for (const s of segments) {
-    if (s.coords.length === 1) { points.push({ p: proj(s.coords[0]), aadt: s.aadt }); continue; }
+    if (s.coords.length === 1) { points.push({ p: proj(s.coords[0]), aadt: s.aadt, counted: s.counted }); continue; }
     for (let i = 0; i + 1 < s.coords.length; i++) {
       const a = proj(s.coords[i]), b = proj(s.coords[i + 1]);
       if (a[0] === b[0] && a[1] === b[1]) continue;
@@ -88,6 +89,7 @@ export function matchCounts(net: Network, segments: CountSegment[], opts: Partia
   const ids = new Set(net.edges.map((e) => e.id));
   const perDir = (e: NetEdge, aadt: number) => (ids.has(reverseId(e)) ? aadt / 2 : aadt);
   const result: Record<string, number> = {};
+  const counted: Record<string, number> = {};
 
   for (const e of net.edges) {
     const a = proj(e.geometry[0]), b = proj(e.geometry[e.geometry.length - 1]);
@@ -101,7 +103,7 @@ export function matchCounts(net: Network, segments: CountSegment[], opts: Partia
       const score = d - (p.counted ? o.countedBonus : 0);
       if (score < bestScore) { bestScore = score; best = p; }
     }
-    if (best) result[e.id] = perDir(e, best.aadt);
+    if (best) { result[e.id] = perDir(e, best.aadt); if (best.counted) counted[e.id] = result[e.id]; }
   }
 
   for (const pt of points) {
@@ -113,9 +115,13 @@ export function matchCounts(net: Network, segments: CountSegment[], opts: Partia
     if (!best) continue;
     result[best.id] = perDir(best, pt.aadt);
     if (ids.has(reverseId(best))) result[reverseId(best)] = perDir(best, pt.aadt);
+    if (pt.counted) {
+      counted[best.id] = result[best.id];
+      if (ids.has(reverseId(best))) counted[reverseId(best)] = result[reverseId(best)];
+    }
   }
 
-  return { aadt: result, matched: Object.keys(result).length, total: net.edges.length };
+  return { aadt: result, counted, matched: Object.keys(result).length, total: net.edges.length };
 }
 
 export interface FilledCounts {

@@ -37,7 +37,11 @@ let destroyToolbar: (() => void) | null = null;
 // ids change on edits. Calibration results (nodeBias keyed by node id) stay valid across edits.
 let importBBox: BBox | null = null;
 let countSegments: CountSegment[] | null = null;
-let countsMatch: { measured: Record<string, number>; aadt: Record<string, number>; nMeasured: number; nEstimated: number } | null = null;
+let countsMatch: { measured: Record<string, number>; aadt: Record<string, number>; nMeasured: number; nMatched: number; nEstimated: number } | null = null;
+let countsAbort: AbortController | null = null;
+// Identifies the counts and calibration behind the saved baseline. null means unknown (restored or imported).
+let baselineSig: string | null = null;
+const demandSig = () => `${countSegments?.length ?? 0}|${calib?.baseVehPerHour ?? 0}`;
 let calib: { baseVehPerHour: number; nodeBias: Map<number, number> } | null = null;
 
 /** Demand options for the live sim and for Baseline/Compare runs. */
@@ -50,7 +54,7 @@ function rematchCounts(net: Network): void {
   if (!countSegments) { countsMatch = null; return; }
   const m = matchCounts(net, countSegments);
   const f = fillEstimates(net, m.aadt);
-  countsMatch = { measured: m.aadt, aadt: f.aadt, nMeasured: f.measured, nEstimated: f.estimated };
+  countsMatch = { measured: m.counted, aadt: f.aadt, nMeasured: Object.keys(m.counted).length, nMatched: f.measured, nEstimated: f.estimated };
 }
 
 function startSim(net: Network): void {
@@ -112,7 +116,7 @@ function countsYear(segs: CountSegment[]): string {
 function countsSummary(prefix: string): string {
   if (!countSegments || !countsMatch) return prefix;
   return `${prefix} ${countSegments.length} count segments, AADT year ${countsYear(countSegments)}. ` +
-    `${countsMatch.nMeasured} road segments matched (measured), ${countsMatch.nEstimated} estimated.`;
+    `${countsMatch.nMatched} road segments matched to counts (${countsMatch.nMeasured} measured, ${countsMatch.nMatched - countsMatch.nMeasured} DOT estimates), ${countsMatch.nEstimated} modeled from road class.`;
 }
 
 const pct = (v: number) => `${(v * 100).toFixed(0)}%`;
@@ -142,24 +146,27 @@ function onCounts(a: CountsAction): void {
   if (!editor || !importBBox) { setStatus('Import roads first, then load counts.'); return; }
   if (a === 'tdot') {
     const bbox = importBBox;
+    countsAbort?.abort();
+    const ctl = countsAbort = new AbortController();
     setStatus('Downloading TDOT traffic counts...');
-    fetchTdotCounts(bbox)
+    fetchTdotCounts(bbox, fetch, ctl.signal)
       .then((segs) => {
+        if (ctl.signal.aborted || importBBox !== bbox) return;
         if (!segs.length) { setStatus('TDOT returned no count segments here (counts cover Tennessee only). Try Counts > File.'); return; }
         useCounts(segs, 'Downloaded');
       })
-      .catch((e) => setStatus(`${(e as Error).message}. You can load a counts file instead (Counts > File).`));
+      .catch((e) => { if (ctl.signal.aborted || importBBox !== bbox) return; setStatus(`${(e as Error).message}. You can load a counts file instead (Counts > File).`); });
   } else if (a === 'file') {
     loadCountsFile();
   } else if (a === 'calibrate') {
     if (!countSegments || !countsMatch) { setStatus('Load counts first.'); return; }
-    if (!countsMatch.nMeasured) { setStatus('No roads matched the counts, so there is nothing to calibrate.'); return; }
+    if (!countsMatch.nMeasured) { setStatus('No roads matched measured counts, so there is nothing to calibrate.'); return; }
     const measured = countsMatch.measured;
     runAsync('Calibrating demand against counts (about 2,500 simulated seconds)...', () => {
       const r = calibrate(editor!.net, measured, { seed: 1, level: 1 });
       calib = { baseVehPerHour: r.baseVehPerHour, nodeBias: r.nodeBias };
       startSim(editor!.net);
-      setStatus(`Calibrated on ${r.after.n} measured road segments (busy hour 9% of AADT). Before: ${fitText(r.before)}. After: ${fitText(r.after)}.`);
+      setStatus(`Calibrated on ${r.after.n} road segments (busy hour 9% of AADT). Before: ${fitText(r.before)}. After: ${fitText(r.after)}.`);
     });
   } else {
     countSegments = null; countsMatch = null; calib = null;
@@ -188,7 +195,7 @@ function importScenarioFile(): void {
     const sc = parseScenario(await file.text());
     if (!sc) { setStatus('Not a valid scenario file.'); return; }
     try { editor.load(sc.ops); } catch (e) { setStatus('Scenario could not be applied: ' + (e as Error).message); return; }
-    baseline = sc.baseline;
+    baseline = sc.baseline; baselineSig = null;
     applyEdits();
     setStatus(`Loaded scenario with ${sc.ops.length} edits.${sc.area !== area ? ' Note: it was saved for a different area.' : ''}`);
   };
@@ -200,7 +207,7 @@ function startEditing(net: Network, bbox: ReturnType<typeof getBBox>): void {
   area = areaKey(bbox);
   editor = new Editor(net);
   const saved = loadScenario(localStorage, area);
-  baseline = saved?.baseline ?? null;
+  baseline = saved?.baseline ?? null; baselineSig = null;
   let restored = saved;
   if (saved) { try { editor.load(saved.ops); } catch { restored = null; baseline = null; } }
   drawNetwork(map, editor.net);
@@ -209,6 +216,7 @@ function startEditing(net: Network, bbox: ReturnType<typeof getBBox>): void {
     onChange: applyEdits,
     onBaseline: () => runAsync('Running baseline...', () => {
       baseline = runScenario(editor!.net, { timing: editor!.timing, level: controlState.level, ...demandOpts() });
+      baselineSig = demandSig();
       persist();
       setStatus(`Baseline saved: avg ${baseline.avgSpeedKmh.toFixed(1)} km/h, delay ${(baseline.totalDelay / 60).toFixed(1)} min.`);
     }),
@@ -216,7 +224,8 @@ function startEditing(net: Network, bbox: ReturnType<typeof getBBox>): void {
       if (!baseline) { setStatus('Tap Baseline first, then edit, then Compare.'); return; }
       runAsync('Running comparison...', () => {
         const now = runScenario(editor!.net, { timing: editor!.timing, level: controlState.level, ...demandOpts() });
-        setStatus(formatDelta(compareRuns(baseline!, now)));
+        const warn = baselineSig === demandSig() ? '' : ' Warning: the baseline may have used different counts or calibration, so demand can differ. Re-run Baseline to be sure.';
+        setStatus(formatDelta(compareRuns(baseline!, now)) + warn);
       });
     },
     onMode: (m) => { editMode = m; },
@@ -234,6 +243,7 @@ document.getElementById('import')!.addEventListener('click', async () => {
     const net = buildNetwork(data);
     const draw = () => {
       importBBox = bbox;
+      countsAbort?.abort();
       countSegments = null; countsMatch = null; calib = null;
       startEditing(net, bbox);
     };

@@ -122,6 +122,14 @@ describe('matchCounts', () => {
     expect(r.matched).toBe(2);
     expect(Object.values(r.aadt)).toEqual([4000, 4000]);
   });
+  it('reports DOT estimates in aadt but not in counted', () => {
+    const net = wayNet([{ id: 1, lat: base, tags: { highway: 'primary' } }]);
+    const est = matchCounts(net, [seg(8000, base, false)]);
+    expect(est.matched).toBe(2);
+    expect(Object.keys(est.counted)).toEqual([]);
+    const meas = matchCounts(net, [seg(8000, base, true)]);
+    expect(Object.values(meas.counted)).toEqual([4000, 4000]);
+  });
   it('gives one-way edges the full AADT', () => {
     const net = wayNet([{ id: 1, lat: base, tags: { highway: 'primary', oneway: 'yes' } }]);
     expect(matchCounts(net, [seg(8000, base)]).aadt['1:1>2']).toBe(8000);

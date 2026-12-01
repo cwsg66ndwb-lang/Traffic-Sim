@@ -45,6 +45,10 @@ describe('fitStats', () => {
     expect(observedHourly({ a: 24000 }, AVERAGE_HOUR).a).toBeCloseTo(1000);
     expect(observedHourly({ a: 10000 }).a).toBeCloseTo(10000 * BUSY_HOUR);
   });
+  it('pins the busy-hour factor at 9 percent of AADT', () => {
+    expect(BUSY_HOUR).toBe(0.09);
+    expect(observedHourly({ a: 10000 }).a).toBeCloseTo(900);
+  });
 });
 
 describe('calibrate', () => {
@@ -64,6 +68,14 @@ describe('calibrate', () => {
     expect(b.baseVehPerHour).toBe(a.baseVehPerHour);
     expect([...b.nodeBias]).toEqual([...a.nodeBias]);
     expect(b.after).toEqual(a.after);
+  }, 60000);
+
+  it('uses the 9 percent busy hour by default', () => {
+    const a = calibrate(net, measured, fast);
+    const b = calibrate(net, measured, { ...fast, hourFactor: 0.09 });
+    const c = calibrate(net, measured, { ...fast, hourFactor: 0.2 });
+    expect(b.after).toEqual(a.after);
+    expect(c.before.ratio).not.toBeCloseTo(a.before.ratio, 3);
   }, 60000);
 
   it('respects clamps', () => {

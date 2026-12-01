@@ -63,7 +63,7 @@ export class Sim {
   reset(): void {
     this.t = 0; this.nextId = 1; this.pending = 0; this.carry = 0; this.spawned = 0;
     this.rng = mulberry32(this.seed);
-    this.demand = new Demand(this.net, this.graph, this.rng, { ...this.opts, level: this.demand.opts.level, aadt: this.demand.opts.aadt, nodeBias: this.demand.opts.nodeBias, baseVehPerHour: this.demand.opts.baseVehPerHour });
+    this.demand = new Demand(this.net, this.graph, this.rng, { ...this.opts, level: this.demand.opts.level });
     this.metrics.reset();
     this.intersections.reset();
     this.initLanes();
