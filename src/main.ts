@@ -188,6 +188,8 @@ function rematchCounts(net: Network): void {
 function startSim(net: Network): void {
   stopLoop?.();
   rematchCounts(net);
+  // Keep the displayed clock across edits: the stored start hour is the hour at sim time 0 of the OLD sim.
+  if (currentSim && currentEnv) controlState.clockHour = (((currentEnv.clockAt(currentSim.t) / 3600) % 24) + 24) % 24;
   const sim = new Sim(net, demandOpts());
   const crash = crashFor(net, sim.graph);
   if (crash) sim.crashModel = crash.model;

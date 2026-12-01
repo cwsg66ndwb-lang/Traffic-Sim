@@ -251,3 +251,28 @@ describe('flow preview builders', () => {
     expect(FLOW_ASSUMPTIONS.join(' ')).toMatch(/ASSUMED/);
   });
 });
+
+describe('predictFlow when a new road joins mid-way along an existing road', () => {
+  it('does not report the split halves as new roads', () => {
+    const before = uNet();
+    // From the midpoint of edge 2-3 to the midpoint of edge 4-5, both ends snap onto existing roads and split them.
+    const mid = (a: LngLat, b: LngLat): LngLat => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const after = edit(before, addRoad([mid(U[2], U[3]), mid(U[4], U[5])]));
+    expect(after.edges.some((e) => e.wayId === 2 && e.id !== '2:2>3' && e.id !== '2:3>2')).toBe(true); // really split
+    const p = predictFlow(before, after, { pairs: 200 });
+    // Only the new road (two directions) is new, and nothing of the old roads is removed.
+    expect(p.newEdges.length).toBe(2);
+    expect(p.newEdges.every((id) => id.startsWith('-1:'))).toBe(true);
+    expect(p.removedEdges).toEqual([]);
+    // No paired artefacts: split halves carry the parent's flow change, not the full flow.
+    for (const id of Object.keys(p.delta)) {
+      if (id.startsWith('2:') || id.startsWith('4:')) expect(Math.abs(p.delta[id])).toBeLessThan(p.demandVehPerHour);
+    }
+    expect(p.delta['2:2>3']).toBeUndefined();
+    expect(p.vehOnNew).toBeLessThanOrEqual(p.demandVehPerHour);
+    // Trips that merely pass along a split road are not diverted routes.
+    const noEdit = predictFlow(before, edit(before, addRoad([mid(U[2], U[3]), [-86.2995, 36.225]])), { pairs: 200 });
+    expect(noEdit.routesChanged).toBe(0);
+    expect(noEdit.vehOnNew).toBe(0);
+  });
+});

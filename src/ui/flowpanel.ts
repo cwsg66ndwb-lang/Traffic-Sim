@@ -18,6 +18,7 @@ export const FLOW_ASSUMPTIONS = [
   'Trips: a few hundred (250 live, 400 by default) origin and destination pairs drawn with the same weights the simulation spawns from (traffic counts or road class, calibration, area edges). The same pairs are used before and after.',
   'Capacity is ASSUMED: 900 veh/h per lane, 600 per lane on approaches to stop signs and signals. Delay follows the standard BPR curve.',
   'Route choice is user-equilibrium-like: every driver knows the current travel times and picks the fastest route, with no driver differences. Flows are averaged over a few iterations, so the result is approximate.',
+  'Trips start and end only at intersections of the network before the edit. A new road\'s own end points and any point where it joins the middle of an existing road never generate or attract trips.',
   'No induced demand: a better network does not create new trips. Total demand stays the same.',
   'Signals, turning delays and intersection queues are not modeled. Free-flow speeds are the speed limits.',
   'This is a quick estimate. Use Verify with simulation for the full microscopic run.',

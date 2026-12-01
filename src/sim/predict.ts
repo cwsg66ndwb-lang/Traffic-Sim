@@ -162,6 +162,41 @@ function allOrNothing(f: Fast, s: Search, w: Float64Array, pairs: [number, numbe
 
 const key = (p: (number | string)[]) => p.join(',');
 
+/** Drop consecutive repeats (a road cut into two halves maps to the same parent twice). */
+const collapse = (ids: string[]) => ids.filter((id, i) => i === 0 || id !== ids[i - 1]);
+
+/**
+ * Map edges of the after network that were cut from a before edge (same way, same direction, both
+ * ends on the before edge's line) to the id of that before edge. Handles repeated cuts of one road.
+ */
+function splitParents(before: Network, after: Network, idsB: Set<string>): Map<string, string> {
+  const out = new Map<string, string>();
+  const byWay = new Map<number, typeof before.edges>();
+  for (const e of before.edges) { const l = byWay.get(e.wayId); if (l) l.push(e); else byWay.set(e.wayId, [e]); }
+  const M = 111320;
+  for (const e of after.edges) {
+    if (idsB.has(e.id)) continue;
+    const cands = byWay.get(e.wayId);
+    const a = after.nodes.get(e.from), b = after.nodes.get(e.to);
+    if (!cands || !a || !b) continue;
+    for (const c of cands) {
+      const p = before.nodes.get(c.from), q = before.nodes.get(c.to);
+      if (!p || !q) continue;
+      const k = Math.cos((p.lat * Math.PI) / 180);
+      const vx = (q.lng - p.lng) * k * M, vy = (q.lat - p.lat) * M, vv = vx * vx + vy * vy;
+      if (vv <= 0) continue;
+      const onLine = (n: { lng: number; lat: number }) => {
+        const x = (n.lng - p.lng) * k * M, y = (n.lat - p.lat) * M;
+        const t = (x * vx + y * vy) / vv;
+        return t >= -1e-6 && t <= 1 + 1e-6 && Math.hypot(x - t * vx, y - t * vy) < 0.5 ? t : null;
+      };
+      const ta = onLine(a), tb = onLine(b);
+      if (ta !== null && tb !== null && tb > ta) { out.set(e.id, c.id); break; }
+    }
+  }
+  return out;
+}
+
 interface Assignment {
   paths: Map<string, PathW>[]; // per pair, path weights summing to 1 for assigned pairs
   flow: Float64Array; // veh/h per edge
@@ -273,12 +308,32 @@ export function predictFlow(netBefore: Network, netAfter: Network, opts: Predict
   };
   const flowBefore = toRecord(fb, ab.flow), flowAfter = toRecord(fa, aa.flow);
   const idsB = new Set(fb.ids), idsA = new Set(fa.ids);
-  const newEdges = fa.ids.filter((id) => !idsB.has(id));
-  const removedEdges = fb.ids.filter((id) => !idsA.has(id));
+  // A new road that joins the middle of an existing road splits it, and the editor gives the halves new ids.
+  // Match each such half back to the before edge it was cut from so it is not reported as a new road.
+  const parentOf = splitParents(netBefore, netAfter, idsB);
+  const parents = new Set(parentOf.values());
+  const newEdges = fa.ids.filter((id) => !idsB.has(id) && !parentOf.has(id));
+  const removedEdges = fb.ids.filter((id) => !idsA.has(id) && !parents.has(id));
   const newSet = new Set(newEdges);
+  const canon = (id: string) => parentOf.get(id) ?? id;
+  // Flow of a split parent in the after network: length weighted mean over its halves.
+  const afterOfParent = new Map<string, { w: number; len: number }>();
+  const lenA = new Map(netAfter.edges.map((e) => [e.id, e.length]));
+  fa.ids.forEach((id, i) => {
+    const par = parentOf.get(id);
+    if (!par) return;
+    const l = lenA.get(id) ?? 0, cur = afterOfParent.get(par) ?? { w: 0, len: 0 };
+    cur.w += aa.flow[i] * l; cur.len += l; afterOfParent.set(par, cur);
+  });
+  const flowAfterOf = (id: string): number => {
+    const c = afterOfParent.get(id);
+    return c ? (c.len > 0 ? c.w / c.len : 0) : flowAfter[id] ?? 0;
+  };
   const delta: Record<string, number> = {};
   for (const id of new Set([...Object.keys(flowBefore), ...Object.keys(flowAfter)])) {
-    const d = (flowAfter[id] ?? 0) - (flowBefore[id] ?? 0);
+    if (parents.has(id)) continue;
+    // Halves are compared with the flow of the road they were cut from.
+    const d = (flowAfter[id] ?? 0) - (flowBefore[parentOf.get(id) ?? id] ?? 0);
     if (Math.abs(d) > 1e-6) delta[id] = d;
   }
 
@@ -297,7 +352,7 @@ export function predictFlow(netBefore: Network, netAfter: Network, opts: Predict
     for (const pw of ma.values()) ta += pw.w * pathCost(pw.path, aa.time);
     const db = dominant(mb)!, da = dominant(ma)!;
     const idb = db.map((e) => fb.ids[e]), ida = da.map((e) => fa.ids[e]);
-    if (key(idb) !== key(ida)) {
+    if (key(idb) !== key(collapse(ida.map(canon)))) {
       routesChanged++;
       const k = key(idb) + '|' + key(ida);
       const g = groups.get(k);
@@ -317,7 +372,8 @@ export function predictFlow(netBefore: Network, netAfter: Network, opts: Predict
     if (vc > bestVc) {
       bestVc = vc;
       const id = fb.ids[i], j = fa.ids.indexOf(id);
-      busiest = { edgeId: id, flowBefore: ab.flow[i], flowAfter: j >= 0 ? aa.flow[j] : 0, vcBefore: vc, vcAfter: j >= 0 ? aa.flow[j] / fa.cap[j] : 0 };
+      const fl = flowAfterOf(id);
+      busiest = { edgeId: id, flowBefore: ab.flow[i], flowAfter: fl, vcBefore: vc, vcAfter: j >= 0 ? aa.flow[j] / fa.cap[j] : fl / fb.cap[i] };
     }
   }
 

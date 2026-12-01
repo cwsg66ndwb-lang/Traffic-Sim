@@ -386,6 +386,7 @@ export function describeEnvironment(model: EnvironmentModel): DescribedSection[]
     hourRows.push({ label: `Relative risk at safest hour (${name})`, value: m[low(m)], unit: 'x', tag: 'assumed' });
   }
   out.push({ title: model.measured ? 'Time of day (crash counts measured, volume assumed)' : 'Time of day (no crash data, placeholder profile assumed)', rows: hourRows });
+  out.push({ title: 'Sun and clock', rows: [{ label: 'Sunrise and sunset are local solar time. Longitude (about 45 min in standard time) and daylight saving (up to 1 h more) are not applied, so "dark" can lead the recorded clock hours by that much', value: 0, unit: 'h applied', tag: 'assumed' }] });
   const vol: DescribedValue[] = ASSUMED_HOURLY_VOLUME.map((v, h) => ({ label: `Traffic volume share at ${String(h).padStart(2, '0')}:00`, value: v * 100, unit: '%', tag: 'assumed' as Tag }));
   out.push({ title: 'Assumed hourly traffic volume', rows: vol });
   for (const w of WEATHERS) {

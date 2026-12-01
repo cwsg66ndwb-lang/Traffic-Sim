@@ -373,16 +373,28 @@ export interface ProblemOptions {
 const isDark = (r: CrashRecord) => r.light === 'dark';
 const isWet = (r: CrashRecord) => r.weather === 'rain' || r.weather === 'snow' || r.weather === 'fog';
 
+interface AreaShare { known: number; share: number }
+
+/** Area wide share of known records that satisfy pick. Computed once per call, not per node. */
+function areaShare(all: CrashRecord[], known: (r: CrashRecord) => boolean, pick: (r: CrashRecord) => boolean): AreaShare {
+  let k = 0, p = 0;
+  for (const r of all) if (known(r)) { k++; if (pick(r)) p++; }
+  return { known: k, share: k ? p / k : 0 };
+}
+
 /** Node specific factor: its own share of crashes in a condition over the area wide share, shrunk by sample size. */
-function localFactor(own: CrashRecord[], all: CrashRecord[], known: (r: CrashRecord) => boolean, pick: (r: CrashRecord) => boolean): number {
-  const ownKnown = own.filter(known), allKnown = all.filter(known);
-  if (!ownKnown.length || !allKnown.length) return 1;
-  const areaShare = allKnown.filter(pick).length / allKnown.length;
-  if (areaShare <= 0) return 1;
-  const w = ownKnown.length / (ownKnown.length + LOCAL_MIX_K);
-  const ratio = ownKnown.filter(pick).length / ownKnown.length / areaShare;
+function localFactor(own: CrashRecord[], area: AreaShare, known: (r: CrashRecord) => boolean, pick: (r: CrashRecord) => boolean): number {
+  if (!area.known || area.share <= 0) return 1;
+  let k = 0, p = 0;
+  for (const r of own) if (known(r)) { k++; if (pick(r)) p++; }
+  if (!k) return 1;
+  const w = k / (k + LOCAL_MIX_K);
+  const ratio = p / k / area.share;
   return 1 + w * (ratio - 1);
 }
+
+const hasLight = (r: CrashRecord) => r.light !== undefined;
+const hasWeather = (r: CrashRecord) => r.weather !== undefined;
 
 /**
  * Rank junctions by modelled crashes per year under the given conditions and flag the problem ones.
@@ -410,8 +422,11 @@ export function rankProblemNodes(
   const dark = env ? env.lightAtClock(clockSeconds) === 'dark' : false;
   const wx = env ? env.weatherAt(clockSeconds) : 'clear';
   const wet = wx === 'rain' || wx === 'snow' || wx === 'fog';
+  // Area shares only matter when dark or wet. One pass over the matched junction records per call.
   const all: CrashRecord[] = [];
-  for (const l of match.nodeRecords.values()) all.push(...l);
+  if (dark || wet) for (const l of match.nodeRecords.values()) for (const r of l) all.push(r);
+  const darkArea = dark ? areaShare(all, hasLight, isDark) : null;
+  const wetArea = wet ? areaShare(all, hasWeather, isWet) : null;
   const out: ProblemNode[] = [];
   for (const nd of net.nodes.values()) {
     const n = match.nodeCount.get(nd.id) ?? 0;
@@ -423,8 +438,8 @@ export function rankProblemNodes(
     const observedPerYear = n / years;
     const ratio = priorPerYear > 0 ? observedPerYear / priorPerYear : 0;
     let local = 1;
-    if (dark) local *= localFactor(recs, all, (r) => r.light !== undefined, isDark);
-    if (wet) local *= localFactor(recs, all, (r) => r.weather !== undefined, isWet);
+    if (darkArea) local *= localFactor(recs, darkArea, hasLight, isDark);
+    if (wetArea) local *= localFactor(recs, wetArea, hasWeather, isWet);
     const multiplier = areaMult * local;
     const problematic = n >= minCrashes && ratio >= minRatio;
     const reasons: string[] = [];
