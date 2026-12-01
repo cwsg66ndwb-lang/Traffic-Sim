@@ -9,6 +9,7 @@ export interface DemandOptions {
   edgeMargin: number; // fraction of the network bbox treated as area edge
   edgeBoost: number; // weight multiplier for area-edge nodes
   aadt?: Record<string, number>; // optional per-edge AADT (DOT counts) keyed by edge id
+  nodeBias?: Map<number, number>; // optional per-node demand multiplier from calibration (default 1)
 }
 export const DEFAULT_DEMAND: DemandOptions = { baseVehPerHour: 1200, level: 1, edgeMargin: 0.08, edgeBoost: 6 };
 
@@ -68,6 +69,7 @@ export class Demand {
       const a = map ? (map[e.id] ?? defaultAadt(e.highway) / 2) : undefined;
       w = Math.max(w, a !== undefined ? a / 200 : classWeight(e.highway));
     }
+    w *= this.opts.nodeBias?.get(node) ?? 1;
     return border.has(node) ? w * this.opts.edgeBoost : w;
   }
 
