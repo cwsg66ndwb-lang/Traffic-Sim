@@ -1,6 +1,7 @@
 import type { Network } from '../data/network';
 import type { Graph } from './graph';
 import { shortestPath } from './routing';
+import { defaultAadt } from './counts';
 
 export interface DemandOptions {
   baseVehPerHour: number; // vehicles per hour at traffic level 1
@@ -61,7 +62,10 @@ export class Demand {
     let w = 0;
     for (const ei of edgeIdx) {
       const e = this.g.edges[ei];
-      const a = this.opts.aadt?.[e.id];
+      const map = this.opts.aadt;
+      // With counts, edges missing from the map fall back to the default AADT table (halved per
+      // direction) so measured and unmeasured roads share one scale.
+      const a = map ? (map[e.id] ?? defaultAadt(e.highway) / 2) : undefined;
       w = Math.max(w, a !== undefined ? a / 200 : classWeight(e.highway));
     }
     return border.has(node) ? w * this.opts.edgeBoost : w;
