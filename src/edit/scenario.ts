@@ -1,14 +1,22 @@
 import type { Network } from '../data/network';
 import type { SignalTiming } from '../sim/intersections';
 import { Sim, type SimOptions } from '../sim/sim';
+import type { CrashModel } from '../sim/incidents';
 import type { EditOp } from './editor';
 
-export interface RunResult { avgSpeedKmh: number; totalDelay: number; completed: number }
+export interface RunResult {
+  avgSpeedKmh: number; totalDelay: number; completed: number;
+  crashes?: number; // simulated crashes (random, fixed seed)
+  expectedCrashes?: number; // deterministic risk of the run: sum of per-traversal probabilities
+  crashDelayMin?: number;
+  crashesPerYear?: number; // model figure echoed from RunOptions
+}
 export interface Scenario { version: 1; area: string; ops: EditOp[]; baseline: RunResult | null }
 
 export interface RunOptions {
   seconds?: number; seed?: number; level?: number; timing?: SignalTiming;
   aadt?: Record<string, number>; baseVehPerHour?: number; nodeBias?: Map<number, number>;
+  crashModel?: CrashModel; frequencyScale?: number; crashesPerYear?: number;
 }
 
 /** Run the simulation headless for a fixed time and return averaged metrics. */
@@ -18,7 +26,9 @@ export function runScenario(net: Network, opts: RunOptions = {}): RunResult {
   if (opts.aadt) simOpts.aadt = opts.aadt;
   if (opts.baseVehPerHour !== undefined) simOpts.baseVehPerHour = opts.baseVehPerHour;
   if (opts.nodeBias) simOpts.nodeBias = opts.nodeBias;
+  if (opts.crashModel) simOpts.crashes = opts.crashModel;
   const sim = new Sim(net, simOpts);
+  if (opts.crashModel && opts.frequencyScale !== undefined) sim.setCrashFrequency(opts.frequencyScale);
   if (opts.timing) sim.intersections.timing = { ...opts.timing };
   const seconds = opts.seconds ?? 300;
   let sum = 0, samples = 0, nextSample = 10;
@@ -30,20 +40,43 @@ export function runScenario(net: Network, opts: RunOptions = {}): RunResult {
       if (s.vehicles > 0) { sum += s.avgSpeedKmh; samples++; }
     }
   }
-  return { avgSpeedKmh: samples ? sum / samples : 0, totalDelay: sim.metrics.totalDelay, completed: sim.metrics.completed };
+  const res: RunResult = { avgSpeedKmh: samples ? sum / samples : 0, totalDelay: sim.metrics.totalDelay, completed: sim.metrics.completed };
+  if (opts.crashModel) {
+    const c = sim.crashStats();
+    res.crashes = c.count; res.expectedCrashes = c.expected; res.crashDelayMin = c.blockedDelayMinutes;
+    if (opts.crashesPerYear !== undefined) res.crashesPerYear = opts.crashesPerYear;
+  }
+  return res;
 }
 
-export interface Delta { avgSpeedKmh: number; totalDelay: number; completed: number }
+export interface Delta {
+  avgSpeedKmh: number; totalDelay: number; completed: number;
+  crashesPerYear?: number; // modeled crashes per year, now minus baseline
+  riskPct?: number; // change in the deterministic simulated risk, percent
+  crashDelayMin?: number;
+}
 
-export const compareRuns = (base: RunResult, now: RunResult): Delta => ({
-  avgSpeedKmh: now.avgSpeedKmh - base.avgSpeedKmh,
-  totalDelay: now.totalDelay - base.totalDelay,
-  completed: now.completed - base.completed,
-});
+export function compareRuns(base: RunResult, now: RunResult): Delta {
+  const d: Delta = {
+    avgSpeedKmh: now.avgSpeedKmh - base.avgSpeedKmh,
+    totalDelay: now.totalDelay - base.totalDelay,
+    completed: now.completed - base.completed,
+  };
+  if (base.expectedCrashes !== undefined && now.expectedCrashes !== undefined) {
+    d.riskPct = base.expectedCrashes > 0 ? ((now.expectedCrashes - base.expectedCrashes) / base.expectedCrashes) * 100 : 0;
+    d.crashDelayMin = (now.crashDelayMin ?? 0) - (base.crashDelayMin ?? 0);
+    if (base.crashesPerYear !== undefined && now.crashesPerYear !== undefined) d.crashesPerYear = now.crashesPerYear - base.crashesPerYear;
+  }
+  return d;
+}
 
 export function formatDelta(d: Delta): string {
   const sign = (v: number, digits: number) => (v >= 0 ? '+' : '') + v.toFixed(digits);
-  return `(fixed seed, completed trips only) Avg speed ${sign(d.avgSpeedKmh, 1)} km/h, total delay ${sign(d.totalDelay / 60, 1)} min, trips ${sign(d.completed, 0)}`;
+  let text = `(fixed seed, completed trips only) Avg speed ${sign(d.avgSpeedKmh, 1)} km/h, total delay ${sign(d.totalDelay / 60, 1)} min, trips ${sign(d.completed, 0)}`;
+  if (d.riskPct !== undefined) {
+    text += `, modeled crashes/yr ${d.crashesPerYear !== undefined ? sign(d.crashesPerYear, 1) : 'n/a'}, simulated risk ${sign(d.riskPct, 1)}%, crash delay ${sign(d.crashDelayMin ?? 0, 1)} min (approximate CMF)`;
+  }
+  return text;
 }
 
 /** Storage key for an area, from a bbox rounded to about 100 m. */

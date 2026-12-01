@@ -22,4 +22,7 @@ export interface Vehicle {
   wait: number; // seconds spent waiting near the end of the current edge
   born: number;
   freeFlowTime: number;
+  crashAt?: number; // position along the current edge where this vehicle will crash
+  crashKind?: 'segment' | 'node';
+  crashed?: { until: number; severity: string; id: number }; // set while the vehicle is a wreck
 }

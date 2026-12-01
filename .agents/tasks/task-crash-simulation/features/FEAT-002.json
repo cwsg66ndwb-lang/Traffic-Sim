@@ -2,7 +2,7 @@
  "id": "FEAT-002",
  "type": "feat",
  "description": "Crash mechanics in the simulation: per-vehicle crash probability from the rates, incidents that stop the involved vehicles, block the lane and queue traffic until a severity dependent clearance time, frequency scaling, crash counters and crash caused delay, and headless Compare support. Depends on FEAT-001.",
- "status": "pending",
+ "status": "completed",
  "steps": [
   "Extend src/sim/types.ts Vehicle with optional fields: crashAt?: number (position along current edge where this vehicle will crash), crashKind?: 'segment'|'node', crashed?: {until: number, severity: string, id: number}. Keep existing tests valid (fields optional).",
   "Create src/sim/incidents.ts (or add to sim.ts if small) with CrashModel options: {edgeProb: Float64Array (per edge index, probability a vehicle traversing the edge crashes on it = edgeRate*1e-6), nodeProb: Float64Array (per edge index, probability a vehicle leaving that edge through its end node crashes at the node = nodeRate*1e-6), frequencyScale (default 1), severityMix, clearanceSeconds: Record<severity, number>, maxActive (default 6)}. Export DEFAULT_CLEARANCE_S = {pdo: 1200, possible: 1800, minor: 2400, serious: 3600, fatal: 10800} with a comment that these are rough typical lane-blocking durations, not TN data. Export buildCrashModel(graph, net, rates, opts) that converts rates keyed by edge id and node id into the arrays.",
@@ -26,5 +26,5 @@
   "npm run build"
  ],
  "blocked_reason": null,
- "findings": ""
+ "findings": "120 tests pass (12 new in tests/crashsim.test.ts), build passes. New src/sim/incidents.ts (CrashModel, DEFAULT_CLEARANCE_S, buildCrashModel, CrashStats, CrashLogEntry). Sim: SimOptions.crashes, setCrashFrequency, crashFrequency getter, crashStats(), public crashModel; separate crash RNG so scale 0 or no model is bit identical. Deviations: crashed vehicle keeps its current pos (at most one step past crashAt) instead of being moved back to crashAt, to avoid overlapping followers; suppressed crashes (maxActive or lane already has a wreck) drop crashAt; node crash draw and expected accrue only when the vehicle is not on the last route edge; a vehicle that already drew crashAt still crashes after setCrashFrequency(0). Wrecks count in stats().vehicles but not avgSpeedKmh. Edge congestion metrics still include wrecks (speed 0). Log entries have edge (index), edgeId, cleared. scenario.ts: RunOptions crashModel/frequencyScale/crashesPerYear; RunResult crashes/expectedCrashes/crashDelayMin/crashesPerYear; Delta crashesPerYear/riskPct/crashDelayMin only when both runs have expectedCrashes. No intersections.ts changes were needed. FEAT-003 still needs main.ts/controls wiring (model must be rebuilt with buildCrashModel(sim.graph, net, rates) per Sim)."
 }
