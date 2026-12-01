@@ -247,7 +247,7 @@ function loadCrashesFile(): void {
     const bbox = importBBox;
     try {
       const text = await file.text();
-      if (importBBox !== bbox) return; // a new area was imported while the file was read
+      if (importBBox !== bbox) { setStatus('Crashes file ignored, area changed. Load it again for the new area.'); return; }
       const recs = parseCrashesFile(text);
       const years = observationYears(recs);
       useCrashes(recs, years, `${years.toFixed(1)} years of records`, `${file.name}:`);

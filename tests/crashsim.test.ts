@@ -182,26 +182,72 @@ describe('crash incidents', () => {
     expect(draws).toBeLessThanOrEqual(sim.spawned);
   });
 
-  it('node crash involves only a crossing, unobstructed approach', () => {
+  /** T-junction at node 2: eastbound edge 1 to 2 (crashing) and northbound edge 4 to 2 (crossing). */
+  function tJunction(tag?: string) {
     const els: any[] = [
-      { type: 'node', id: 1, lat: 40, lon: -75.004 }, { type: 'node', id: 2, lat: 40, lon: -75 },
+      { type: 'node', id: 1, lat: 40, lon: -75.004 }, { type: 'node', id: 2, lat: 40, lon: -75, tags: tag ? { highway: tag } : undefined },
       { type: 'node', id: 3, lat: 40, lon: -74.996 }, { type: 'node', id: 4, lat: 39.996, lon: -75 },
       { type: 'way', id: 100, nodes: [1, 2, 3], tags: { highway: 'secondary', oneway: 'yes' } },
       { type: 'way', id: 101, nodes: [4, 2], tags: { highway: 'secondary', oneway: 'yes' } },
     ];
-    const net = buildNetwork({ elements: els } as OverpassResponse);
+    return buildNetwork({ elements: els } as OverpassResponse);
+  }
+
+  /** Put a node-crash vehicle on the west approach and a moving vehicle 3 m from the stop line of the cross approach. */
+  function injectNodeCrash(net: ReturnType<typeof buildNetwork>, seed: number, spareSteps: number, warm = 0) {
     const ei = net.edges.findIndex((e) => e.from === 1 && e.to === 2);
-    let max = 0;
-    for (let seed = 1; seed <= 4; seed++) {
-      const sim = new Sim(net, { seed, level: 6, crashes: model(net, {}, { [ei]: 1 }, { maxActive: 1 }) });
-      for (let i = 0; i < 2500; i++) sim.step();
-      for (const l of sim.crashStats().log) {
-        max = Math.max(max, l.vehicles);
-        const wrecks = [...sim.vehicles()].filter((v) => v.crashed?.id === l.id);
-        if (!l.cleared) expect(wrecks.length).toBe(l.vehicles);
+    const oi = net.edges.findIndex((e) => e.from === 4 && e.to === 2);
+    const sim = new Sim(net, { seed, level: 6, crashes: model(net, {}, {}, { maxActive: 1 }) });
+    let tpl = null as any;
+    for (let i = 0; i < 3000 && !tpl; i++) { sim.step(); tpl = [...sim.vehicles()][0]; }
+    expect(tpl).toBeTruthy();
+    for (let i = 0; i < warm; i++) sim.step();
+    for (const e of sim.lanes) for (const l of e) l.length = 0;
+    const olen = sim.graph.edges[oi].length, elen = sim.graph.edges[ei].length;
+    const base = { ...tpl, crashed: undefined, crashAt: undefined, crashKind: undefined, cleared: false, wait: 0, lane: 0, ri: 0 };
+    const cross = { ...base, id: 90001, route: [oi, ei], pos: olen - 3, speed: 5 };
+    const lead = { ...base, id: 90002, route: [ei, oi], pos: elen - 0.2, speed: 5, crashAt: elen, crashKind: 'node' as const };
+    sim.lanes[oi][0].push(cross);
+    sim.lanes[ei][0].push(lead);
+    for (let i = 0; i < spareSteps; i++) sim.step();
+    return { sim, cross, lead, ei, oi };
+  }
+
+  it('node crash with an unobstructed crossing vehicle involves both', () => {
+    const { sim, cross, lead } = injectNodeCrash(tJunction(), 1, 1);
+    const log = sim.crashStats().log;
+    expect(log.length).toBe(1);
+    expect(log[0].vehicles).toBe(2);
+    expect(lead.crashed).toBeDefined();
+    expect(cross.crashed).toBeDefined();
+  });
+
+  it('node crash does not involve a crossing vehicle that is not yet stopped at a stop sign', () => {
+    const { sim, cross, lead } = injectNodeCrash(tJunction('stop'), 1, 1);
+    const log = sim.crashStats().log;
+    expect(log.length).toBe(1);
+    expect(log[0].vehicles).toBe(1);
+    expect(lead.crashed).toBeDefined();
+    expect(cross.crashed).toBeUndefined();
+  });
+
+  it('node crash at a signal skips a crossing vehicle held at red', () => {
+    // Warm-up lengths put the signal in different phases; the cross approach is red in at least one.
+    let reds = 0;
+    for (let seed = 1; seed <= 2; seed++) {
+      for (const wait of [0, 300, 600, 900, 1200]) {
+        const net = tJunction('traffic_signals');
+        const { sim, cross } = injectNodeCrash(net, seed, 0, wait);
+        const oi = net.edges.findIndex((e) => e.from === 4 && e.to === 2);
+        const held = sim.intersections.blocked(cross, oi, sim.t, sim.dt, false);
+        sim.step();
+        const log = sim.crashStats().log;
+        expect(log.length).toBe(1);
+        expect(log[0].vehicles).toBe(held ? 1 : 2);
+        if (held) { reds++; expect(cross.crashed).toBeUndefined(); }
       }
     }
-    expect(max).toBeLessThanOrEqual(2);
+    expect(reds).toBeGreaterThan(0);
   });
 
   it('a rear-end crash involves the close follower and counts two vehicles', () => {

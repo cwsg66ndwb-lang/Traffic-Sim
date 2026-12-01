@@ -95,6 +95,24 @@ describe('fetchTdotCrashes', () => {
     expect(new URL(urls[2]).searchParams.get('resultOffset')).toBe('2000');
     expect(recs.map((r) => r.severity)).toEqual(['fatal', 'possible']);
   });
+  it('reports truncation when the last allowed page still has more', async () => {
+    let calls = 0;
+    const impl = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ features: [feat({})], exceededTransferLimit: true }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const seen: number[] = [];
+    const recs = await fetchTdotCrashes(bbox, impl, undefined, { ...fast, onTruncated: (n) => seen.push(n) });
+    expect(calls).toBe(30);
+    expect(seen).toEqual([30]);
+    expect(recs).toHaveLength(30);
+  });
+  it('does not report truncation when the final page is complete', async () => {
+    const impl = (async () => new Response(JSON.stringify({ features: [feat({})] }), { status: 200 })) as unknown as typeof fetch;
+    const seen: number[] = [];
+    await fetchTdotCrashes(bbox, impl, undefined, { ...fast, onTruncated: (n) => seen.push(n) });
+    expect(seen).toEqual([]);
+  });
   it('honours exceededTransferLimit inside properties', async () => {
     const { impl, urls } = seqFetch([
       { status: 200, body: { features: [feat({})], properties: { exceededTransferLimit: true } } },
