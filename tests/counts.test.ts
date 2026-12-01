@@ -9,6 +9,7 @@ import { buildGraph } from '../src/sim/graph';
 import { Demand } from '../src/sim/demand';
 import { mulberry32 } from '../src/sim/rng';
 
+const fast = { baseDelayMs: 0, sleep: async () => {} };
 const bbox = { south: 36.2, west: -86.3, north: 36.21, east: -86.29 };
 
 function stubFetch(pages: unknown[], status = 200): { impl: typeof fetch; urls: string[] } {
@@ -52,7 +53,7 @@ describe('TDOT loader', () => {
     expect(segs.map((s) => s.aadt)).toEqual([1000, 900, 900]);
   });
   it('reports HTTP and ArcGIS error bodies', async () => {
-    await expect(fetchTdotCounts(bbox, stubFetch([{}], 503).impl)).rejects.toThrow('error 503');
+    await expect(fetchTdotCounts(bbox, stubFetch([{}], 503).impl, undefined, fast)).rejects.toThrow('error 503');
     await expect(fetchTdotCounts(bbox, stubFetch([{ error: { code: 400, message: 'Invalid query', details: ['bad'] } }]).impl)).rejects.toThrow('Invalid query');
     await expect(fetchTdotCounts(bbox, stubFetch([{ nope: 1 }]).impl)).rejects.toThrow('Unexpected');
   });

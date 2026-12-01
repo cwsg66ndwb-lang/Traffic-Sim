@@ -55,7 +55,7 @@ The app then launches full screen with its own icon. Map tiles and live data sti
 
 ## Data sources, and why not Google, Apple or Waze
 
-- **Road network**: [OpenStreetMap](https://www.openstreetmap.org/) through the Overpass API. Free, open and usable in a game.
+- **Road network**: [OpenStreetMap](https://www.openstreetmap.org/) through the Overpass API. Free, open and usable in a game. The public servers are often overloaded, so requests retry with backoff on 429/502/503/504 and network errors, and fall back across the overpass-api.de, overpass.kumi.systems and maps.mail.ru mirrors. TDOT count requests retry the same way.
 - **Map tiles and search**: OpenStreetMap tiles and Nominatim. These public servers have usage policies, so use them lightly and host your own tiles and geocoder if the app gets heavy use.
 - **Traffic volume**: without counts, demand is generated from road class. With counts, it is weighted by annual average daily traffic (AADT).
 - **TDOT traffic counts**: the public TDOT Traffic Lines feature service, `https://services2.arcgis.com/nf3p7v7Zy4fTOh6M/arcgis/rest/services/Traffic_Lines/FeatureServer/0`. It is open data, needs no key and sends CORS headers, so the browser queries it directly for the imported bounding box. Current data is 2025 AADT. Some segments are measured counts and many local roads are TDOT estimates.
