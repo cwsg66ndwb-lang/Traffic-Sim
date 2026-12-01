@@ -1,0 +1,11 @@
+{
+ "task_id": "task-crash-simulation",
+ "task_description": "Add simulated vehicle collisions driven by historical Tennessee crash records (TDOT crash service) matched to roads, per-million-vehicle rates blended with class averages, in-sim crash incidents with queueing and clearance, UI markers and metrics, CMF-based edit effects, and README.",
+ "status": "pending",
+ "feature_order": [
+  "FEAT-001",
+  "FEAT-002",
+  "FEAT-003"
+ ],
+ "blocked_reason": null
+}

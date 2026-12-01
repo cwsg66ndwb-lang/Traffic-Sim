@@ -27,13 +27,88 @@ npm run preview  # serve the production build locally
 2. Tap **Import** to download roads for the visible map area.
 3. Use the simulation panel to play, change speed, set the traffic level and switch the overlay between Congestion and simulated volume (Sim veh/h).
 4. Optional, Tennessee only: tap **Counts**, then **Load TDOT counts** to download TDOT AADT for the imported area. The status line shows how many count segments were downloaded, the AADT year, and how many road segments matched a count (measured) or got an estimate. Then tap **Calibrate** to tune demand so simulated busy-hour volumes on measured roads approach the counts. The status line shows the fit before and after (MAPE, share of roads within 25 percent, R squared, and total simulated/observed ratio). **File** loads counts from a file instead, and **Clear** goes back to class-based demand. Counts and calibration stay in effect after edits and are used by Baseline and Compare.
-5. Use the bottom toolbar to edit:
+5. Optional, Tennessee only: tap **Crashes** for the crash row. **Load TDOT crashes** downloads historical crash records for the imported area (or **File** loads your own), draws them as markers colored by severity (tap one for details) and turns on simulated crashes. **Markers** shows or hides the history, **Freq** cycles the frequency multiplier (1x, 10x, 100x, 1000x) and **Clear** removes the data. See Crashes below. The simulation speed button also offers 16x and 32x.
+6. Use the bottom toolbar to edit:
    - **Road**: tap points on the map, set lanes, speed, one-way and road class, then **Add road**. New roads snap to nearby intersections and split existing roads where they start or end on them.
    - **Select**: tap a road to change lanes and speed or delete it. Edits apply to the whole OSM way.
    - **Junction**: tap an intersection and choose None, Stop, Signal or Roundabout. For signals, adjust green and yellow time.
    - **Undo** and **Redo** step through your edits.
-6. **Baseline** runs a 5 minute headless simulation and stores its results. After editing, **Compare** runs the same scenario on the edited network and shows the change in average speed, total delay and completed trips.
-7. Edits and the baseline are saved in the browser (localStorage) per imported area and restored when you import the same area again. **Export** downloads the scenario as JSON and **Load** reads one back.
+7. **Baseline** runs a 5 minute headless simulation and stores its results. After editing, **Compare** runs the same scenario on the edited network and shows the change in average speed, total delay and completed trips. With crashes loaded it also shows the change in modeled crashes per year, simulated crash risk and crash-area delay.
+8. After each edit the **Predict traffic** card shows how traffic would reroute (see Flow prediction below).
+9. Edits and the baseline are saved in the browser (localStorage) per imported area and restored when you import the same area again. **Export** downloads the scenario as JSON and **Load** reads one back.
+
+## Crashes
+
+Simulated collisions are driven by historical crash records. This is an experiment aid, not a forecast of real crashes.
+
+**Data source.** The public TDOT_GIS feature service "Tennessee Crashes JAN 2021_JAN 2025", `https://services2.arcgis.com/nf3p7v7Zy4fTOh6M/arcgis/rest/services/Tennessee_Crashes_JAN_2021_JAN_2025/FeatureServer/0` (points, 2000 records per page, CORS enabled, no key). The fields used are `DATEOFCRAS`, `TIMEOFCRAS`, `TYPEOFCRAS` (severity), `TOTALVEHIC`, `MANNEROFCO`, `RELATIONTO`, `LIGHTCONDI` and `WEATHERCON`. Requests use the same retry logic as the other data sources.
+
+**Matching.** Crashes with `RELATIONTO` of INTERSECTION or INTERSECTION RELATED go to the nearest junction within 40 m (nearest road if none). Other crashes go to the nearest road within 30 m, counted on both directions (split equally). Crashes farther away are left unmatched.
+
+**Rate model.** For each road segment and junction, rate = (n + K * prior) / (E + K). n is the observed crash count, E the exposure in millions of vehicles (AADT x 365 x years / 1,000,000, per direction for roads and over all incoming roads for junctions) and K = 0.5 million vehicles of pseudo exposure. The prior is the pooled local rate of the same road class (roads) or control type (junctions), and a placeholder table where the area has no data. Locations with little traffic therefore stay near the class average and busy ones follow their own history. Segment rates are per traversal, so longer segments carry more risk.
+
+**In the simulation.** When a vehicle enters a road segment it draws once against the segment rate and the end junction rate. A crashing vehicle stops (a close follower is involved too), blocks its lane and the traffic behind queues until a clearance time passes: property damage 20 min, possible injury 30 min, minor injury 40 min, serious injury 60 min, fatal 180 min. These clearance times and the default severity mix (used when fewer than 20 crashes matched) are rough assumptions, not Tennessee data. At most 6 incidents are active at once. Red markers show active incidents and the stats panel shows the modeled crashes per year, the simulated crash count and the crash-area delay (approximate: vehicles nearly stopped on or just before a blocked road, which also counts ordinary red-light waits there). Crashes use their own random stream, so turning them on does not change demand.
+
+**Frequency.** The simulation is a busy-hour model of a few minutes, so real crash rates would almost never produce a crash. The Freq button multiplies the crash probability (1x, 10x, 100x, 1000x). Anything above 1x is for watching what a crash does to traffic and is not a forecast. The "modeled crashes per year" figure and the "simulated risk" in Compare are not scaled.
+
+**Edits and CMFs.** Edits change crash rates through crash modification factors (CMFs). These are approximate values and the app labels them that way:
+
+| Edit | Factor | Basis |
+| --- | --- | --- |
+| Signal to roundabout | 0.52 | FHWA / NCHRP Report 572 style all-severity reduction of about 48 percent |
+| Stop, yield or no control to roundabout | 0.53 | about 47 percent reduction (none is assumed equal to stop) |
+| Speed limit change | (new / old)^2, clamped to 0.25 to 4 | Nilsson power model, exponent 2 |
+
+No other edit claims a safety effect. New roads and junctions get class or control priors. Compare shows the change in modeled crashes per year (rate x AADT), the change in simulated risk (sum of crash probabilities over the fixed seed run) and the change in the approximate crash-area delay.
+
+**Crash files** (Crashes > File): GeoJSON points with properties such as `severity`, `date`, `time`, `vehicles`, `junction` (the TDOT field names also work), or CSV with a header containing `lat`, `lon` (or `lng`) and optionally `date`, `time`, `severity`, `vehicles`, `junction`. Severity words: pdo or property, possible, minor, serious, fatal. The observation period is taken from the dates (at least 1 year).
+
+**Limitations.** Crash locations are geocoded and some sit away from the road centerline. Only reported crashes are included. The data covers about 4 years. Downloads stop at 60,000 records and the status line then warns that rates are too low (use a smaller area). Without loaded counts, traffic volumes are estimated from road class, so the modeled crashes per year and its comparison with reported crashes are rough. A node crash involves a second vehicle only on a crossing approach that is not held at a red light or stop, so crashes at signals are mostly single-vehicle and their modeled severity skews low, and opposing left-turn conflicts never add a second vehicle. Time of day and weather are covered in their own section below and rest partly on assumptions. Rates are per vehicle and do not model driver behavior. The crash panel and markers have not been exercised in a real browser, and the CMF values should be checked against the [FHWA CMF Clearinghouse](https://cmfclearinghouse.fhwa.dot.gov/) before any real use.
+
+## Time of day and weather
+
+The Time button in the control panel opens a clock slider, a weather select (Clear, Cloudy, Rain, Snow, Fog or Auto, which draws random spells from a seeded generator), a Day traffic toggle and a Risk effects toggle. The map gets a night, dusk or weather tint and a label. Crash probabilities are multiplied by an hour of day factor and a weather factor, with separate tables for junction crashes (applied at nodes) and other crashes (applied on segments). Both tables are normalised so the average over a typical day is 1, so with no time or weather selected the modeled crashes per year stay as before. In bad weather and at night, vehicles also drive slower and keep larger headways. Baseline and Compare use the same clock and weather, so a change can be tested at night or in rain.
+
+Day traffic (default off) scales demand by an assumed hourly volume profile. With it off, Compare runs behave as they did before this feature. With no environment, or the environment switched off, results are identical to earlier versions.
+
+**Problem intersections.** With crashes loaded, the list at the top left ranks junctions by modeled crashes per year under the current time and weather. A junction is flagged as a problem when it has at least 5 matched crashes and its observed count is at least 1.5 times what the area's pooled rate for its control type predicts at its traffic. Flagged junctions get a ring on the map. The ring and the dot in the list are grey near 1x, orange above 1.3x and red above 2x, green below 0.8x. A junction's multiplier is the area wide hour and weather factor times a local factor, which is its own share of dark (or wet) crashes over the area share when it is dark (or wet) now. Each entry lists reasons such as unsignalised control, share of angle crashes and share of night crashes. Tap an entry to pan the map there. The same figures are available in the "Assumed vs measured" panel under the list.
+
+| Item | Source | Notes |
+| --- | --- | --- |
+| Crash counts by hour of day, junction versus non-junction | MEASURED (TDOT `TIMEOFCRAS`, `RELATIONTO`) | Records without a time are skipped |
+| Share of crashes by weather (clear, cloudy, rain, snow, fog) | MEASURED (TDOT `WEATHERCON`) | Unknown values (`--`, Unknown, OTHER, stray numbers) are ignored |
+| Share of crashes in daylight, dawn or dusk, dark | MEASURED (TDOT `LIGHTCONDI`) | Used for per-junction night reasons and local factors |
+| Hourly traffic volume profile | ASSUMED, generic two-peak urban shape | Denominator for the hourly risk, not measured in Tennessee |
+| How often it rains, snows or fogs (exposure) | ASSUMED climatology: clear 58%, cloudy 30%, rain 9%, snow 1%, fog 2% of hours | The crash layer holds only crashes, so exposure is not in the data |
+| Traffic in bad weather relative to clear | ASSUMED: rain 0.95, snow 0.7, fog 0.9 | |
+| Relative risk by hour and weather | Derived: measured crash share over assumed exposure, so tagged ASSUMED | Shrunk toward 1 (hours, pseudo count 150) or toward a placeholder prior (weather, pseudo count 30), clamped, then normalised |
+| Placeholder weather risk prior | ASSUMED literature-style values: rain 1.5, snow 2.0, fog 1.6 | Not verified against a source. Used where data is thin and when no crashes are loaded |
+| Placeholder hourly risk with no crashes loaded | ASSUMED, higher at night | |
+| Driving effect of weather and darkness | ASSUMED: speed x0.92 and headway x1.15 in rain, x0.75 and x1.5 in snow, x0.85 and x1.3 in fog, x0.97 and x1.05 in the dark | |
+| Sunrise and sunset | Computed from latitude and day of year (NOAA style, with 30 minutes of twilight) | Clock is local solar time. Longitude (about 45 minutes in standard time at Lebanon, TN) and daylight saving (up to 1 hour more) are NOT applied, so "dark" can lead the recorded clock hours of the hourly table by that much. About 20 minutes accuracy otherwise |
+
+Every number is also listed with its measured or assumed tag in the app (Assumed vs measured) and by `describeEnvironment()` in `src/sim/environment.ts`.
+
+**Limitations.** The measured crash share by weather divides by an assumed share of hours, so the weather risk is only as good as that climatology. In the Lebanon sample rain crashes are about 8 percent of crashes with known weather against 9 percent assumed hours, so measured rain risk per vehicle comes out near or below 1, not above it. The hourly volume profile is generic and a weekday shape, so weekend and holiday effects are missing. Weather is uniform over the map. Crash records are not split by season, so the sun model only labels the clock. The CMFs in the Crashes section remain unverified approximations and are not changed by time or weather. The Time and weather panel, tint, problem list and map rings have not been exercised in a real browser, only through type checking, the build and unit tests of the pure logic.
+
+## Flow prediction
+
+After you add, connect, change or remove a road, the app predicts how traffic would reroute and draws it on the map. A card at the top of the screen says, for example, "About 310 veh/h (26% of trips) would use the new road", plus the time saved per trip, how many routes were diverted and how the busiest road changes. The **Predict traffic** button switches it on or off (default on, it clears the layer when off). The select beside it compares with the previous edit or with the original import. **Verify with simulation** runs the normal fixed-seed simulation on both networks and shows its change in average speed, total delay and trips next to the prediction. Both runs use the current junction timing.
+
+**What is drawn.** Roads are coloured by the change in traffic: orange or red for more, blue for less. The width grows with the size of the change (veh/h), and changes under 1 percent of demand are hidden. New roads are a dashed bright cyan line. The largest diverted routes are drawn as wide translucent lines in distinct colours (listed under the card), each with a white dot at its start and a filled ring at its destination, and the old route as a grey dashed line. There are no text labels on the map, because the basemap has no font files.
+
+**How it works.** Trip origins and destinations are drawn from the same weighted samplers the simulation spawns from (counts or road class, calibration, edge boost), with a fixed seed, so the same pairs are used before and after. Trips are assigned to routes by the method of successive averages: each iteration sends every trip down its fastest route at the current congested times, and the result is blended with the previous iterations. Congested time uses the BPR curve, free-flow time x (1 + 0.15 (volume / capacity)^4). If the blend does not settle (relative gap above 0.5), it falls back to free-flow shortest routes. A road that joins two parts of the network that were not connected counts the trips that become possible. The pure code is in `src/sim/predict.ts`, the map layer in `src/map/flowpreview.ts` and the card in `src/ui/flowpanel.ts`. The preview runs 300 ms after the last edit with 250 trip pairs and 5 iterations (the defaults are 400 and 8). On a 30 by 30 grid with about 3,500 road segments that took about 120 ms in Node, and the Lebanon test fixture is much smaller, so a large import may take longer.
+
+| Item | Source | Notes |
+| --- | --- | --- |
+| Demand weights for trip origins and destinations | Same as the simulation (counts MEASURED where loaded, otherwise class based ASSUMED) | |
+| Total demand | The simulation's vehicles per hour x traffic level | Shared across the sampled pairs |
+| Lane capacity | ASSUMED: 900 veh/h per lane, 600 per lane on approaches to stops and signals | Not read from data |
+| Delay curve | ASSUMED: standard BPR, alpha 0.15, beta 4 | |
+| Free-flow speed | Speed limits from the road data | |
+| Route choice | ASSUMED: everyone picks the fastest route for current times, no driver differences | |
+
+**Limitations.** The prediction is not the simulation. Trips start and end only at intersections that exist before the edit, so a new road's own end points, and a point where it joins the middle of an existing road, never generate or attract trips. When a new road joins the middle of an existing road, the halves of that road are matched back to it (same way, same direction, on the same line), so they are not counted as new roads. Their flow change is measured against the flow of the road they were cut from. There is no induced demand, so a better network never creates new trips and total demand stays the same. Signal delay, turning delay and intersection queues are not modelled, so a road feeding a congested junction looks better than it is. Pairs are sampled, so small flows are noisy, and a very small edit may show no change. Pairs that no network can route are skipped, as the simulation does, so on a fragmented import the predicted trips are the connected ones. Each pair is shown with its main route only (the one carrying most of its trips). Time saved is measured on pairs reachable in both networks. Vehicle hours saved sums over all assigned trips. The flow preview, card and map layer have not been exercised in a real browser, only through type checking, the build and unit tests of the pure logic (the map feature builder and card text).
 
 ## Deploy as a static HTTPS site
 
@@ -70,6 +145,7 @@ The app then launches full screen with its own icon. Map tiles and live data sti
 
 ## Limitations
 
+- Crash simulation is illustrative, see the Crashes section.
 - No transit yet. Buses, rail and stops are a later phase (see roadmap).
 - Roads are simplified: straight segments between OSM nodes, no turn lanes, pedestrians or parking.
 - Roundabouts are modeled as yield-controlled junctions.
@@ -85,12 +161,14 @@ The app then launches full screen with its own icon. Map tiles and live data sti
 - Transit: bus lines, stops, rail, and mode shift in demand.
 - DOT counts: TDOT AADT loading and file import are in the app. Next: other state DOT services and turning-movement counts.
 - Calibration: demand calibration against AADT is in the app. Next: driver parameters, time-of-day profiles and a measured vs simulated view per road.
+- Crashes: TDOT crash loading, rate model, simulated incidents and CMF effects are in the app. Time of day and weather weighting are in the app (see below). Next: more CMFs, other states.
+- Flow prediction: reroute preview after edits is in the app. Next: induced demand, signal delay and a time-of-day profile.
 - Dedicated lanes, turn lanes, and richer signal plans.
 
 ## Layout
 
-- `src/data`: Overpass fetch, road network graph, TDOT counts loader and counts file parser
-- `src/sim`: simulation core, count matching and calibration (no DOM, unit tested)
-- `src/map`: MapLibre layers and the vehicle canvas overlay
+- `src/data`: Overpass fetch, road network graph, TDOT counts and crash loaders and file parsers
+- `src/sim`: simulation core, count matching, calibration, crash risk model, incidents, time of day and weather environment (no DOM, unit tested)
+- `src/map`: MapLibre layers, crash markers and the vehicle canvas overlay
 - `src/edit`: edit commands with undo and redo, scenarios, compare
 - `src/ui`: search, simulation controls and editing toolbar

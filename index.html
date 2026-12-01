@@ -24,6 +24,33 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #controls button{flex:1;min-height:44px;min-width:44px;font-size:15px;border-radius:10px;border:0;background:#2d6cdf;color:#fff}
 #controls input[type=range]{flex:1;min-height:44px}
 #controls .stats{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#ambient{position:absolute;inset:0;z-index:1;pointer-events:none;background:transparent}
+#weatherbadge{position:absolute;top:calc(env(safe-area-inset-top) + 62px);right:8px;z-index:2;display:none;background:#000a;color:#fff;border-radius:10px;padding:6px 10px;font-size:13px;pointer-events:none}
+#problems{position:absolute;top:calc(env(safe-area-inset-top) + 62px);left:8px;right:130px;z-index:2;background:#000c;color:#fff;border-radius:10px;padding:6px 8px;font-size:13px;display:none;max-height:45vh;overflow:auto}
+#problems summary{min-height:32px;line-height:32px;font-weight:600}
+#problems .prob{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid #fff3}
+#problems .dot{flex:none;width:12px;height:12px;border-radius:6px;margin-top:3px}
+#problems small,#problems .muted{color:#cfd6e4}
+#problems .etitle{margin-top:8px;font-weight:600}
+#problems .erow{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
+#problems .tag{font-style:normal;font-size:11px;padding:1px 5px;border-radius:6px}
+#problems .tag.measured{background:#2ecc71;color:#10202a}
+#problems .tag.assumed{background:#ff9f1a;color:#10202a}
+#flow{position:absolute;top:calc(env(safe-area-inset-top) + 110px);left:8px;right:8px;z-index:3;background:#000d;color:#fff;border-radius:10px;padding:6px 8px;font-size:13px;display:none;max-height:38vh;overflow:auto}
+#flow .frow{display:flex;gap:6px;margin-bottom:6px}
+#flow button,#flow select{flex:1;min-height:44px;font-size:14px;border-radius:10px;border:0;background:#3a4a6a;color:#fff;padding:0 8px}
+#flow select{background:#fff;color:#10202a}
+#flow button:disabled{opacity:.5}
+#flow #flowcard div{padding:2px 0}
+#flow small{color:#cfd6e4;line-height:20px}
+#flow small i{display:inline-block;width:12px;height:12px;border-radius:3px;margin:0 3px 0 6px;vertical-align:-2px}
+#flow summary{min-height:32px;line-height:32px}
+#flow ul{margin:4px 0;padding-left:18px}
+#flowverifyout{margin-top:4px;color:#cfd6e4}
+#controls .clockv{flex:1;white-space:nowrap}
+#controls #clock{flex:2}
+#controls select{flex:2;min-height:44px;font-size:15px;border-radius:10px;border:0;padding:0 8px}
+#envrow{display:none}
 #toolbar{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 58px);left:8px;right:8px;z-index:3;background:#000c;border-radius:12px;padding:6px;color:#fff;font-size:14px;display:none}
 #toolbar .row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
 #toolbar .row:last-child{margin-bottom:0}
@@ -45,6 +72,10 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 <button id="import">Import</button>
 </div>
 <div id="results" hidden></div>
+<div id="ambient"></div>
+<div id="weatherbadge"></div>
+<div id="problems"></div>
+<div id="flow"></div>
 <div id="controls"></div>
 <div id="toolbar"></div>
 <div id="status">Showing Lebanon, TN. Zoom to a neighborhood and tap Import to load roads, or search another town.</div>

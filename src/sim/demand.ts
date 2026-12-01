@@ -97,6 +97,21 @@ export class Demand {
     return n;
   }
 
+  /**
+   * Draw n origin/destination node pairs from the same weighted samplers the sim spawns from
+   * (AADT weighting, node bias, border boost). Uses the caller's rng, so spawning is unaffected.
+   */
+  samplePairs(n: number, rng: () => number): [number, number][] {
+    const pairs: [number, number][] = [];
+    if (!this.origins.nodes.length || !this.dests.nodes.length) return pairs;
+    for (let tries = 0; pairs.length < n && tries < n * 20; tries++) {
+      const o = sample(this.origins, rng());
+      const d = sample(this.dests, rng());
+      if (o !== d) pairs.push([o, d]);
+    }
+    return pairs;
+  }
+
   /** Pick an origin/destination pair and route it. */
   pickTrip(): number[] | null {
     if (!this.origins.nodes.length || !this.dests.nodes.length) return null;
