@@ -1,0 +1,29 @@
+{
+ "id": "FEAT-003",
+ "type": "feat",
+ "description": "UI, main.ts wiring and docs: Crashes panel row (Load TDOT crashes, File, Markers toggle, Frequency selector, Clear), historical crash markers and live incident markers on the map, crashes per year and crash delay readouts, Compare output including crash change, CMF labelling, extra sim speeds, README. Depends on FEAT-001 and FEAT-002.",
+ "status": "pending",
+ "steps": [
+  "src/ui/controls.ts: add a 'Crashes' toggle button next to Counts and a #crashesrow with buttons data-crashes=tdot|file|markers|clear and a frequency button cycling real rate (1x), 10x, 100x, 1000x. Extend ControlState with showCrashes, showCrashMarkers (default true), crashScaleIndex; extend ControlHandlers with onCrashes?(action) and onCrashScale?(scale). Add 16x and 32x to SPEEDS (so rare events can be watched sooner). In updateStats append crash readouts when sim has a crash model: 'Crashes/yr (model) N', 'Sim crashes N (xF)' and 'Crash delay N min'. Label scale clearly: when scale > 1 show the stats text 'frequency xN, not a forecast'.",
+  "src/map/ : new src/map/crashes.ts with a CrashMarkers class: GeoJSON source 'crash-history' with a circle layer colored by severity (pdo grey, possible yellow, minor orange, serious red, fatal black with white stroke) and small radius growing with zoom, toggled via setVisibility; and a source 'crash-live' for active incidents (red circle with white ring, larger) updated from sim.crashStats().log about once per second alongside overlay.update. Layers must be added only after style load (guard like overlay.ts does with getLayer/isStyleLoaded) and removed/recreated safely on repeated imports. Add a tap popup (maplibre Popup) on history markers showing severity, date and time if present, and the manner of collision. Escape any text interpolated into HTML.",
+  "src/main.ts: state crashData: CrashRecord[] | null, crashRates computed from the ORIGINAL imported network (editor.baseNet) matched with the latest count AADT fill (fillEstimates over base network, or class defaults when no counts) and observationYears; on every startSim(net) compute edited-network rates with adjustRatesForEdits, build the crash model (buildCrashModel) and pass it into new Sim(net, {...demandOpts(), crashes}). Recompute base rates whenever crash data or counts change. Crashes row handlers: tdot (fetchTdotCrashes with importBBox, AbortController, onRetry status text 'TDOT crash service busy ...', ignore stale responses like the counts code, message when zero records returned that crashes cover Tennessee only), file (parseCrashesFile through a hidden file input like loadCountsFile), markers toggle, clear. Frequency scale persists in controlState and is applied via sim.setCrashFrequency after each rebuild. Model crashes/yr computed with expectedCrashesPerYear and shown in the status line after load: 'Loaded N crashes (Jan 2021 to Jan 2025), M matched to roads. Model estimate X crashes/yr in this area (vs N/years reported).' Reset crash data and markers when a new area is imported (like countsAbort handling).",
+  "Baseline/Compare in main.ts: pass crash model, frequency scale and the model crashesPerYear into runScenario for both; include crash fields in the baseline stored result in memory, and extend the baselineSig to include crash data length and frequency scale so a stale baseline triggers the existing warning. Compare status text must show \u0394 modeled crashes/yr, \u0394 simulated risk and \u0394 crash delay, plus a note 'CMFs are approximate published values (FHWA/NCHRP), simulated crashes are random at xN frequency'. Persisted scenario format (Scenario.baseline) stays backward compatible: new fields optional and parseScenario still accepts old files.",
+  "Where an edit changes crash rate (setControl to roundabout, speed change) show the applied CMF in the toolbar/status (use setStatus text on edit, or the Compare text) with the label 'approximate'. Do not add large UI; a status line is enough.",
+  "index.html/CSS: add any styles needed for the new row and popup following the existing panel styles.",
+  "README.md: add a Crashes section: data source URL and verified fields, what is matched and how, rate model (crashes per million vehicles, blending constant K, class priors), CMF table with sources and the explicit statement that they are approximate and the app does not forecast real crashes, frequency scaling meaning, clearance times as assumptions, limitations (geocoded locations, reported crashes only, 4 year period, no time of day weighting, no weather, TIMEOFCRAS not used in sim, simulation is a busy-hour model so crash frequency is scaled), file import formats, and the unverified items (UI not exercised in a real browser, CMF values to be checked against the FHWA CMF Clearinghouse). Update the roadmap/feature list and test count.",
+  "Final checks: npm test, npm run build, make sure dist is not committed (check .gitignore), grep the diff for em dashes and remove them. Commit in logical commits (feat: crash data and risk model, feat: crash mechanics in sim, feat: crash UI and docs)."
+ ],
+ "acceptance_criteria": [
+  "npm run build passes (tsc strict) and npm test passes.",
+  "Controls panel has a Crashes row with Load TDOT crashes, File, Markers, Frequency and Clear; Compare text includes crash deltas when crash data is loaded.",
+  "README documents source, model, CMF labelling and limitations, and the frequency scaling semantics.",
+  "Old saved scenarios and baselines without crash fields still parse (test in tests/crashsim.test.ts or scenario tests).",
+  "No em dashes in the diff."
+ ],
+ "verification": [
+  "npm test",
+  "npm run build"
+ ],
+ "blocked_reason": null,
+ "findings": ""
+}

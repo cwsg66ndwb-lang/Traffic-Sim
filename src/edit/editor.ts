@@ -169,6 +169,8 @@ export class Editor {
 
   constructor(private base: Network) { this.net = cloneNetwork(base); }
 
+  /** The unedited imported network. Crash rate CMFs compare it with `net`. */
+  get baseNet(): Network { return this.base; }
   get log(): EditOp[] { return this.ops.slice(); }
   get canUndo(): boolean { return this.ops.length > 0; }
   get canRedo(): boolean { return this.redoStack.length > 0; }
