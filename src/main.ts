@@ -21,6 +21,9 @@ import { matchCounts, fillEstimates } from './sim/counts';
 import { calibrate, type FitStats } from './sim/calibrate';
 import { initToolbar } from './ui/toolbar';
 import { Editor } from './edit/editor';
+import { predictFlow, LIVE_PREDICT, type FlowPrediction } from './sim/predict';
+import { FlowPreview } from './map/flowpreview';
+import { initFlowPanel, initialFlowState, flowCardLines, verifyLine } from './ui/flowpanel';
 import {
   areaKey, compareRuns, formatDelta, loadScenario, parseScenario, runScenario, saveScenario, serializeScenario,
   type Scenario,
@@ -66,6 +69,54 @@ function refreshEnvironmentUi(): void {
   const list: ProblemNode[] = rankProblemNodes(problemCtx.net, problemCtx.rates, problemCtx.match, problemCtx.aadt, env, c, { years: crashYears, limit: 8 });
   problemsUi.update(list, env.model);
   crashMarkers.setProblems(list.filter((p) => p.problematic).map((p) => ({ lng: p.lng, lat: p.lat, color: multiplierColor(p.multiplier) })));
+}
+
+// Traffic flow prediction preview. Runs after each edit (debounced) on a before and an after network.
+const flowState = initialFlowState();
+const flowLayer = new FlowPreview(map);
+let flowTimer: ReturnType<typeof setTimeout> | undefined;
+let lastFlow: { before: Network; after: Network; pred: FlowPrediction } | null = null;
+const flowPanel = initFlowPanel(document.getElementById('flow')!, flowState, {
+  onToggle: () => { clearTimeout(flowTimer); if (flowState.enabled) runPrediction(); else { flowLayer.clear(); lastFlow = null; } },
+  onCompare: () => { clearTimeout(flowTimer); runPrediction(); },
+  onVerify: () => verifyFlow(),
+});
+const flowDemand = () => ({ ...demandOpts(), level: controlState.level });
+
+function schedulePrediction(): void {
+  clearTimeout(flowTimer);
+  if (!flowState.enabled) return;
+  flowTimer = setTimeout(runPrediction, 300);
+}
+
+function runPrediction(): void {
+  if (!editor || !flowState.enabled) return;
+  const before = flowState.compare === 'prev' ? editor.netBeforeLast() : (editor.log.length ? editor.baseNet : null);
+  if (!before) { flowLayer.clear(); lastFlow = null; flowPanel.setResult(flowCardLines(null), 0); return; }
+  const after = editor.net;
+  const t0 = performance.now();
+  const pred = predictFlow(before, after, { ...LIVE_PREDICT, demand: flowDemand() });
+  lastFlow = { before, after, pred };
+  flowLayer.show(before, after, pred);
+  flowPanel.setResult(flowCardLines(pred), pred.diverted.length);
+  console.debug(`flow prediction ${(performance.now() - t0).toFixed(0)} ms`);
+}
+
+function verifyFlow(): void {
+  if (!editor || !lastFlow) { setStatus('Make an edit first, then verify.'); return; }
+  const { before, after, pred } = lastFlow;
+  flowPanel.setBusy(true);
+  setStatus('Running the simulation on both networks...');
+  setTimeout(() => {
+    try {
+      const o = { level: controlState.level, ...demandOpts() };
+      const a = runScenario(before, { ...o, timing: editor!.timing });
+      const b = runScenario(after, { ...o, timing: editor!.timing });
+      flowPanel.setVerify(verifyLine(compareRuns(a, b), pred));
+      setStatus('Simulation check done.');
+    } catch (e) { setStatus((e as Error).message); }
+    flowPanel.setBusy(false);
+  }, 30);
 }
 
 let editor: Editor | null = null;
@@ -186,6 +237,7 @@ function applyEdits(): void {
   drawNetwork(map, editor.net);
   startSim(editor.net);
   persist();
+  schedulePrediction();
   if (crashData) { const note = describeEditEffects(editor.baseNet, editor.net); if (note) setStatus(note); }
 }
 
@@ -364,6 +416,9 @@ function startEditing(net: Network, bbox: ReturnType<typeof getBBox>): void {
   if (saved) { try { editor.load(saved.ops); } catch { restored = null; baseline = null; } }
   drawNetwork(map, editor.net);
   startSim(editor.net);
+  clearTimeout(flowTimer); flowLayer.clear(); lastFlow = null;
+  flowPanel.setResult(flowCardLines(null), 0);
+  if (restored?.ops.length) schedulePrediction();
   destroyToolbar = initToolbar(document.getElementById('toolbar')!, map, editor, {
     onChange: applyEdits,
     onBaseline: () => runAsync('Running baseline...', () => {

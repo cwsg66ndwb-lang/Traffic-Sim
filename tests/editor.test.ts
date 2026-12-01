@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildNetwork } from '../src/data/network';
 import type { OverpassResponse } from '../src/data/overpass';
-import { Editor, checkNetwork, nearestEdge } from '../src/edit/editor';
+import { Editor, checkNetwork, nearestEdge, type EditOp } from '../src/edit/editor';
 import { buildGraph } from '../src/sim/graph';
 import { shortestPath } from '../src/sim/routing';
 import { areaKey, compareRuns, loadScenario, parseScenario, runScenario, saveScenario, serializeScenario } from '../src/edit/scenario';
@@ -148,5 +148,22 @@ describe('scenario validation', () => {
     expect(() => ed.load([bad])).toThrow();
     expect(ed.log.length).toBe(1);
     expect(ed.log[0].type).toBe('deleteRoad');
+  });
+});
+
+describe('netAt and netBeforeLast', () => {
+  const road = (p: [number, number][]): EditOp => ({ type: 'addRoad', points: p, lanes: 1, speed: 40, oneway: false, highway: 'residential' });
+  it('rebuilds the network before the last edit and matches the live state afterwards', () => {
+    const ed = mk();
+    expect(ed.netBeforeLast()).toBeNull();
+    ed.apply({ type: 'setRoad', wayId: 100, lanes: 3 });
+    const afterFirst = JSON.stringify([...ed.net.edges]);
+    ed.apply(road([[-75, 40], [-74.998, 40.001]]));
+    const prev = ed.netBeforeLast()!;
+    expect(JSON.stringify(prev.edges)).toBe(afterFirst);
+    expect(ed.net.edges.length).toBeGreaterThan(prev.edges.length);
+    expect(JSON.stringify(ed.netAt(2).edges)).toBe(JSON.stringify(ed.net.edges));
+    expect(ed.netAt(0).edges.length).toBe(ed.baseNet.edges.length);
+    expect(ed.netAt(-3).edges.length).toBe(ed.baseNet.edges.length);
   });
 });

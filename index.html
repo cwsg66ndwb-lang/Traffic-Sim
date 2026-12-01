@@ -36,6 +36,17 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #problems .tag{font-style:normal;font-size:11px;padding:1px 5px;border-radius:6px}
 #problems .tag.measured{background:#2ecc71;color:#10202a}
 #problems .tag.assumed{background:#ff9f1a;color:#10202a}
+#flow{position:absolute;top:calc(env(safe-area-inset-top) + 110px);left:8px;right:8px;z-index:3;background:#000d;color:#fff;border-radius:10px;padding:6px 8px;font-size:13px;display:none;max-height:38vh;overflow:auto}
+#flow .frow{display:flex;gap:6px;margin-bottom:6px}
+#flow button,#flow select{flex:1;min-height:44px;font-size:14px;border-radius:10px;border:0;background:#3a4a6a;color:#fff;padding:0 8px}
+#flow select{background:#fff;color:#10202a}
+#flow button:disabled{opacity:.5}
+#flow #flowcard div{padding:2px 0}
+#flow small{color:#cfd6e4;line-height:20px}
+#flow small i{display:inline-block;width:12px;height:12px;border-radius:3px;margin:0 3px 0 6px;vertical-align:-2px}
+#flow summary{min-height:32px;line-height:32px}
+#flow ul{margin:4px 0;padding-left:18px}
+#flowverifyout{margin-top:4px;color:#cfd6e4}
 #controls .clockv{flex:1;white-space:nowrap}
 #controls #clock{flex:2}
 #controls select{flex:2;min-height:44px;font-size:15px;border-radius:10px;border:0;padding:0 8px}
@@ -64,6 +75,7 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 <div id="ambient"></div>
 <div id="weatherbadge"></div>
 <div id="problems"></div>
+<div id="flow"></div>
 <div id="controls"></div>
 <div id="toolbar"></div>
 <div id="status">Showing Lebanon, TN. Zoom to a neighborhood and tap Import to load roads, or search another town.</div>

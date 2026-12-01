@@ -34,7 +34,8 @@ npm run preview  # serve the production build locally
    - **Junction**: tap an intersection and choose None, Stop, Signal or Roundabout. For signals, adjust green and yellow time.
    - **Undo** and **Redo** step through your edits.
 7. **Baseline** runs a 5 minute headless simulation and stores its results. After editing, **Compare** runs the same scenario on the edited network and shows the change in average speed, total delay and completed trips. With crashes loaded it also shows the change in modeled crashes per year, simulated crash risk and crash-area delay.
-8. Edits and the baseline are saved in the browser (localStorage) per imported area and restored when you import the same area again. **Export** downloads the scenario as JSON and **Load** reads one back.
+8. After each edit the **Predict traffic** card shows how traffic would reroute (see Flow prediction below).
+9. Edits and the baseline are saved in the browser (localStorage) per imported area and restored when you import the same area again. **Export** downloads the scenario as JSON and **Load** reads one back.
 
 ## Crashes
 
@@ -90,6 +91,25 @@ Every number is also listed with its measured or assumed tag in the app (Assumed
 
 **Limitations.** The measured crash share by weather divides by an assumed share of hours, so the weather risk is only as good as that climatology. In the Lebanon sample rain crashes are about 8 percent of crashes with known weather against 9 percent assumed hours, so measured rain risk per vehicle comes out near or below 1, not above it. The hourly volume profile is generic and a weekday shape, so weekend and holiday effects are missing. Weather is uniform over the map. Crash records are not split by season, so the sun model only labels the clock. The CMFs in the Crashes section remain unverified approximations and are not changed by time or weather. The Time and weather panel, tint, problem list and map rings have not been exercised in a real browser, only through type checking, the build and unit tests of the pure logic.
 
+## Flow prediction
+
+After you add, connect, change or remove a road, the app predicts how traffic would reroute and draws it on the map. A card at the top of the screen says, for example, "About 310 veh/h (26% of trips) would use the new road", plus the time saved per trip, how many routes were diverted and how the busiest road changes. The **Predict traffic** button switches it on or off (default on, it clears the layer when off). The select beside it compares with the previous edit or with the original import. **Verify with simulation** runs the normal fixed-seed simulation on both networks and shows its change in average speed, total delay and trips next to the prediction. Both runs use the current junction timing.
+
+**What is drawn.** Roads are coloured by the change in traffic: orange or red for more, blue for less. The width grows with the size of the change (veh/h), and changes under 1 percent of demand are hidden. New roads are a dashed bright cyan line. The largest diverted routes are drawn as wide translucent lines in distinct colours (listed under the card), each with a white dot at its start and a filled ring at its destination, and the old route as a grey dashed line. There are no text labels on the map, because the basemap has no font files.
+
+**How it works.** Trip origins and destinations are drawn from the same weighted samplers the simulation spawns from (counts or road class, calibration, edge boost), with a fixed seed, so the same pairs are used before and after. Trips are assigned to routes by the method of successive averages: each iteration sends every trip down its fastest route at the current congested times, and the result is blended with the previous iterations. Congested time uses the BPR curve, free-flow time x (1 + 0.15 (volume / capacity)^4). If the blend does not settle (relative gap above 0.5), it falls back to free-flow shortest routes. A road that joins two parts of the network that were not connected counts the trips that become possible. The pure code is in `src/sim/predict.ts`, the map layer in `src/map/flowpreview.ts` and the card in `src/ui/flowpanel.ts`. The preview runs 300 ms after the last edit with 250 trip pairs and 5 iterations (the defaults are 400 and 8). On a 30 by 30 grid with about 3,500 road segments that took about 120 ms in Node, and the Lebanon test fixture is much smaller, so a large import may take longer.
+
+| Item | Source | Notes |
+| --- | --- | --- |
+| Demand weights for trip origins and destinations | Same as the simulation (counts MEASURED where loaded, otherwise class based ASSUMED) | |
+| Total demand | The simulation's vehicles per hour x traffic level | Shared across the sampled pairs |
+| Lane capacity | ASSUMED: 900 veh/h per lane, 600 per lane on approaches to stops and signals | Not read from data |
+| Delay curve | ASSUMED: standard BPR, alpha 0.15, beta 4 | |
+| Free-flow speed | Speed limits from the road data | |
+| Route choice | ASSUMED: everyone picks the fastest route for current times, no driver differences | |
+
+**Limitations.** The prediction is not the simulation. There is no induced demand, so a better network never creates new trips and total demand stays the same. Signal delay, turning delay and intersection queues are not modelled, so a road feeding a congested junction looks better than it is. Pairs are sampled, so small flows are noisy, and a very small edit may show no change. Pairs that no network can route are skipped, as the simulation does, so on a fragmented import the predicted trips are the connected ones. Each pair is shown with its main route only (the one carrying most of its trips). Time saved is measured on pairs reachable in both networks. Vehicle hours saved sums over all assigned trips. The flow preview, card and map layer have not been exercised in a real browser, only through type checking, the build and unit tests of the pure logic (the map feature builder and card text).
+
 ## Deploy as a static HTTPS site
 
 `npm run build` produces a static site in `dist/`. Upload it to any static host that serves HTTPS, for example GitHub Pages, Netlify, Cloudflare Pages or an S3 bucket behind CloudFront. HTTPS is required for the service worker and for the "Use my location" button. Production builds use the base path `/Traffic-Sim/` (set in `vite.config.ts`); change it if you serve from elsewhere.
@@ -142,6 +162,7 @@ The app then launches full screen with its own icon. Map tiles and live data sti
 - DOT counts: TDOT AADT loading and file import are in the app. Next: other state DOT services and turning-movement counts.
 - Calibration: demand calibration against AADT is in the app. Next: driver parameters, time-of-day profiles and a measured vs simulated view per road.
 - Crashes: TDOT crash loading, rate model, simulated incidents and CMF effects are in the app. Time of day and weather weighting are in the app (see below). Next: more CMFs, other states.
+- Flow prediction: reroute preview after edits is in the app. Next: induced demand, signal delay and a time-of-day profile.
 - Dedicated lanes, turn lanes, and richer signal plans.
 
 ## Layout

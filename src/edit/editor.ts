@@ -212,6 +212,18 @@ export class Editor {
     }
   }
 
+  /** The network after the first n edits (0 is the original import). Replays the log like undo does. */
+  netAt(n: number): Network {
+    const net = cloneNetwork(this.base);
+    const counters: Counters = { nextNode: -1, nextWay: -1 };
+    const state = { timing: { ...DEFAULT_TIMING } };
+    for (const op of this.ops.slice(0, Math.max(0, n))) applyOp(net, op, counters, state);
+    return net;
+  }
+
+  /** The network before the most recent edit, or null when there are no edits. */
+  netBeforeLast(): Network | null { return this.ops.length ? this.netAt(this.ops.length - 1) : null; }
+
   private replay(): void {
     this.net = cloneNetwork(this.base);
     this.timing = { ...DEFAULT_TIMING };
