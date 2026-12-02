@@ -1,10 +1,13 @@
-import { Map as MapLibreMap, GeoJSONSource } from 'maplibre-gl';
+import { Map as MapLibreMap, GeoJSONSource, setWorkerUrl } from 'maplibre-gl';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { BBox } from '../data/overpass';
 import type { Network } from '../data/network';
 import { networkToGeoJSON } from '../data/network';
 
 export function createMap(container: string | HTMLElement): MapLibreMap {
+  // maplibre 6 looks for its worker next to the entry script, which the bundle does not emit.
+  setWorkerUrl(new URL(workerUrl, location.href).href);
   const map = new MapLibreMap({
     container,
     style: {

@@ -23,19 +23,36 @@ npm run preview  # serve the production build locally
 
 ## Use
 
-1. The map opens on Lebanon, Tennessee (Wilson County). Search for another town if you like, and zoom to a neighborhood (a few square kilometers works best, since the whole area is simulated on the phone).
-2. Tap **Import** to download roads for the visible map area.
-3. Use the simulation panel to play, change speed, set the traffic level and switch the overlay between Congestion and simulated volume (Sim veh/h).
-4. Optional, Tennessee only: tap **Counts**, then **Load TDOT counts** to download TDOT AADT for the imported area. The status line shows how many count segments were downloaded, the AADT year, and how many road segments matched a count (measured) or got an estimate. Then tap **Calibrate** to tune demand so simulated busy-hour volumes on measured roads approach the counts. The status line shows the fit before and after (MAPE, share of roads within 25 percent, R squared, and total simulated/observed ratio). **File** loads counts from a file instead, and **Clear** goes back to class-based demand. Counts and calibration stay in effect after edits and are used by Baseline and Compare.
-5. Optional, Tennessee only: tap **Crashes** for the crash row. **Load TDOT crashes** downloads historical crash records for the imported area (or **File** loads your own), draws them as markers colored by severity (tap one for details) and turns on simulated crashes. **Markers** shows or hides the history, **Freq** cycles the frequency multiplier (1x, 10x, 100x, 1000x) and **Clear** removes the data. See Crashes below. The simulation speed button also offers 16x and 32x.
-6. Use the bottom toolbar to edit:
-   - **Road**: tap points on the map, set lanes, speed, one-way and road class, then **Add road**. New roads snap to nearby intersections and split existing roads where they start or end on them.
+1. The first time you open the app a short help overlay explains the steps (import, play, build roads, Insights). Tap **?** in the top bar to reopen it.
+2. The map opens on Lebanon, Tennessee (Wilson County). Search for another town if you like, and zoom to a neighborhood (a few square kilometers works best, since the whole area is simulated on the phone).
+3. Tap **Import** to download roads for the visible map area.
+4. The bottom panel has the play button, speed and live stats. **Layers** opens the overlay choice (Congestion, Cars, Counts, Crashes, Time) and the traffic level. Tennessee only: **Counts** loads TDOT AADT and **Calibrate** tunes demand to it, **Crashes** loads historical crashes and turns on simulated crashes (see Crashes below).
+5. **Insights** (top bar) opens a side panel on desktop and a bottom sheet on phones, with the traffic flow prediction and the problem intersections.
+6. The toolbar is one row: **Pan**, **Road**, **Select**, **Junction**, **Undo**, **Redo** and **Scenario**. The Scenario menu holds **Baseline**, **Compare**, **Export** and **Load**.
    - **Select**: tap a road to change lanes and speed or delete it. Edits apply to the whole OSM way.
    - **Junction**: tap an intersection and choose None, Stop, Signal or Roundabout. For signals, adjust green and yellow time.
-   - **Undo** and **Redo** step through your edits.
 7. **Baseline** runs a 5 minute headless simulation and stores its results. After editing, **Compare** runs the same scenario on the edited network and shows the change in average speed, total delay and completed trips. With crashes loaded it also shows the change in modeled crashes per year, simulated crash risk and crash-area delay.
-8. After each edit the **Predict traffic** card shows how traffic would reroute (see Flow prediction below).
+8. After each edit the **Predict traffic** card (Insights, Traffic flow) shows how traffic would reroute (see Flow prediction below).
 9. Edits and the baseline are saved in the browser (localStorage) per imported area and restored when you import the same area again. **Export** downloads the scenario as JSON and **Load** reads one back.
+
+![Desktop layout](docs/screenshots/after-desktop.png)
+![Phone layout](docs/screenshots/after-mobile.png)
+![Insights panel on desktop](docs/screenshots/after-desktop-insights.png)
+![Insights sheet on a phone](docs/screenshots/after-mobile-insights.png)
+
+## Building roads
+
+1. Tap **Road**. Green rings mark intersections (zoom in to level 15 or more to see them; a hint tells you when you are too far out). Existing roads highlight when the pointer is over them.
+2. Tap where the road starts. Tap a green ring or an existing road to connect to it. The first point is labeled **Start**.
+3. Tap the next point. Tap an existing road or intersection to connect the other end. Tap more points to bend the road. On desktop a dashed preview line follows the pointer. On a touch screen the line to the tapped point shows at once.
+4. Press **Finish road** (or Enter). The button says which ends are connected, for example "Finish road (start connected, end free)", and the sheet warns when an end is not connected. **Undo point** removes the last point, **Cancel** (or Esc) drops the draft, and a second Cancel leaves Road mode. After finishing you stay in Road mode for the next road.
+5. Lanes, speed, one way and road class are under the collapsed **Road options**.
+
+Snapping: a tap snaps to an intersection within 15 m or a road within 12 m, or to within 24 screen pixels, whichever is larger. A point on a road splits that road there so the new road is connected. Points drawn green are connected, orange ones are free. Dragging the map never adds a point, only taps do.
+
+![Road mode on desktop](docs/screenshots/after-desktop-road.png)
+![Road mode on a phone](docs/screenshots/after-mobile-road.png)
+![Help overlay](docs/screenshots/after-mobile-help.png)
 
 ## Crashes
 
