@@ -47,6 +47,21 @@ export function nearestEdge(net: Network, p: LngLat, maxM: number): { index: num
   return best;
 }
 
+export interface SnapResult { point: LngLat; kind: 'node' | 'edge' | 'free'; nodeId?: number; edgeIndex?: number }
+
+/** Where a tapped point would attach: an intersection, a point on an existing road, or free space. */
+export function snapPoint(net: Network, p: LngLat, nodeM: number, edgeM: number): SnapResult {
+  const n = nearestNode(net, p, nodeM);
+  if (n) return { point: [n.lng, n.lat], kind: 'node', nodeId: n.id };
+  const ne = nearestEdge(net, p, edgeM);
+  if (ne) {
+    const g = net.edges[ne.index].geometry;
+    const a = g[0], b = g[g.length - 1];
+    return { point: [a[0] + (b[0] - a[0]) * ne.t, a[1] + (b[1] - a[1]) * ne.t], kind: 'edge', edgeIndex: ne.index };
+  }
+  return { point: p, kind: 'free' };
+}
+
 const edgeId = (wayId: number, from: number, to: number) => `${wayId}:${from}>${to}`;
 
 function makeEdge(net: Network, proto: Pick<NetEdge, 'wayId' | 'highway' | 'lanes' | 'speedLimit'>, from: number, to: number): NetEdge {

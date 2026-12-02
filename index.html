@@ -47,6 +47,8 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #panelbody{overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;flex:1}
 #panelempty{padding:12px;font-size:13px;color:#cfd6e4}
 @media (max-width:480px){
+#topbar #go{display:none}
+#topbar button{font-size:14px;padding:0 4px}
 #toolbar .row button{font-size:12px;padding:0 2px}
 #controls #more .row button{font-size:13px;padding:0 2px}
 }
@@ -97,6 +99,25 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #toolbar button:disabled{opacity:.4}
 #sheet{background:#1d2840;border-radius:10px;padding:8px;margin-bottom:6px}
 #sheet .title{margin-bottom:6px;font-weight:600}
+#sheet .guide{font-size:14px;line-height:1.35;margin-bottom:6px}
+#sheet .note{color:#7dffb0;margin-bottom:6px}
+#sheet .hint{color:#ffd37a;margin-bottom:6px;font-size:13px}
+#sheet .warn{color:#ffb4a0;margin-bottom:6px;font-size:13px}
+#sheet details{margin-bottom:6px}
+#sheet summary{min-height:36px;line-height:36px;cursor:pointer;font-size:13px;color:#cfd6e4}
+#sheet .actions{margin-bottom:0}
+#sheet .actions .primary{flex:2;background:#2ecc71;color:#10202a}
+#sheet .actions button:disabled{opacity:.4}
+#topbar #helpbtn{background:#3a4a6a;color:#fff;font-weight:700}
+#help{position:fixed;inset:0;z-index:10;background:#000a;display:flex;align-items:center;justify-content:center;padding:12px}
+#help[hidden]{display:none}
+#helpcard{background:#1d2840;color:#fff;border-radius:14px;padding:16px;max-width:440px;max-height:90vh;overflow:auto;font-size:15px;line-height:1.4}
+#helpcard h2{margin:0 0 8px;font-size:20px}
+#helpcard h3{margin:12px 0 4px;font-size:16px}
+#helpcard ol{margin:0;padding-left:20px}
+#helpcard li{margin-bottom:6px}
+#helpcard p{margin:0 0 12px}
+#helpcard button{width:100%;min-height:44px;border-radius:10px;border:0;background:#2ecc71;color:#10202a;font-size:16px;font-weight:600}
 #sheet .lbl{flex:2}
 #sheet .val{flex:1;text-align:center}
 </style>
@@ -108,6 +129,7 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 <button id="go">Go</button>
 <button id="loc" aria-label="Use my location">&#9678;</button>
 <button id="import">Import</button>
+<button id="helpbtn" aria-label="Help">?</button>
 <button id="insights" aria-label="Insights panel">Insights<i class="nd"></i></button>
 </div>
 <div id="results" hidden></div>
