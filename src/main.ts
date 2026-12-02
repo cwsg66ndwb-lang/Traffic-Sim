@@ -23,6 +23,7 @@ import { initToolbar } from './ui/toolbar';
 import { Editor } from './edit/editor';
 import { predictFlow, LIVE_PREDICT, type FlowPrediction } from './sim/predict';
 import { FlowPreview } from './map/flowpreview';
+import { initPanel } from './ui/panel';
 import { initFlowPanel, initialFlowState, flowCardLines, verifyLine } from './ui/flowpanel';
 import {
   areaKey, compareRuns, formatDelta, loadScenario, parseScenario, runScenario, saveScenario, serializeScenario,
@@ -31,6 +32,7 @@ import {
 
 const statusEl = document.getElementById('status')!;
 const setStatus = (s: string) => { statusEl.textContent = s; };
+statusEl.addEventListener('click', () => statusEl.classList.toggle('open'));
 
 const map = createMap('map');
 let editMode = 'pan';
@@ -81,6 +83,7 @@ const flowPanel = initFlowPanel(document.getElementById('flow')!, flowState, {
   onCompare: () => { clearTimeout(flowTimer); runPrediction(); },
   onVerify: () => verifyFlow(),
 });
+initPanel();
 const flowDemand = () => ({ ...demandOpts(), level: controlState.level });
 
 function schedulePrediction(): void {

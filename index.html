@@ -15,20 +15,53 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #map{position:absolute;inset:0}
 #topbar{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:8px;right:8px;display:flex;gap:6px;z-index:2}
 #topbar input{flex:1;min-width:0;font-size:16px;padding:12px;border-radius:10px;border:0}
-#topbar button{font-size:16px;min-width:48px;min-height:44px;border-radius:10px;border:0;background:#2ecc71;color:#10202a}
+#topbar button{font-size:16px;min-width:44px;padding:0 8px;min-height:44px;border-radius:10px;border:0;background:#2ecc71;color:#10202a}
 #results{position:absolute;top:calc(env(safe-area-inset-top) + 62px);left:8px;right:8px;background:#fff;border-radius:10px;z-index:2;max-height:40vh;overflow:auto}
 #results div{padding:14px 12px;border-bottom:1px solid #eee;font-size:15px}
 #dock{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 8px);left:8px;right:8px;z-index:3;display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 70px);max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 70px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;pointer-events:none}
 #dock>*{pointer-events:auto;flex:none}
-#status{color:#fff;background:#000a;border-radius:10px;padding:10px;font-size:14px}
+#status{color:#fff;background:#000a;border-radius:10px;padding:8px 10px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+#status.open{white-space:normal}
 #controls{background:#000b;border-radius:12px;padding:8px;color:#fff;font-size:14px;display:none}
 #controls .row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
 #controls button{flex:1;min-height:44px;min-width:44px;font-size:15px;border-radius:10px;border:0;background:#2d6cdf;color:#fff}
 #controls input[type=range]{flex:1;min-height:44px}
-#controls .stats{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#controls .stats{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:13px}
+#controls .transport{margin-bottom:4px}
+#controls #more{display:none;margin-top:6px;padding-top:6px;border-top:1px solid #fff3}
+#controls #more.open{display:block}
+#controls #layers.on,#topbar #insights.on{background:#ff9f1a;color:#10202a}
+#controls #layers{flex:1.4}
+#more .stats{margin-top:2px}
+.nd{display:none;width:8px;height:8px;border-radius:4px;background:#ff5a1f;margin-left:5px;vertical-align:1px}
+.new>.nd{display:inline-block}
+#topbar #insights{background:#2d6cdf;color:#fff}
+#panel{display:none;position:absolute;z-index:3;background:#000d;color:#fff;border-radius:12px;flex-direction:column;overflow:hidden}
+#panel.open{display:flex}
+#panel[data-tab=flow] #problems,#panel[data-tab=problems] #flow{display:none!important}
+#panelhead{display:flex;gap:6px;align-items:center;padding:6px;border-bottom:1px solid #fff3;position:relative}
+#panelhead button{min-height:40px;border-radius:10px;border:0;background:#3a4a6a;color:#fff;font-size:14px;padding:0 12px}
+#panelhead button.on{background:#2d6cdf}
+#panelhead #panelclose{margin-left:auto;background:transparent;font-size:24px;min-width:44px}
+#panelgrip{display:none;position:absolute;top:2px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:#fff6}
+#panelbody{overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;flex:1}
+#panelempty{padding:12px;font-size:13px;color:#cfd6e4}
+@media (max-width:480px){
+#toolbar .row button{font-size:12px;padding:0 2px}
+#controls #more .row button{font-size:13px;padding:0 2px}
+}
+@media (max-width:899px){
+#panel{left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 16px + var(--dockh,120px));max-height:45vh;max-height:min(45dvh,calc(100dvh - var(--dockh,120px) - 100px))}
+#panelgrip{display:block}
+#panelhead{padding-top:10px}
+}
+@media (min-width:900px){
+#panel{top:calc(env(safe-area-inset-top) + 62px);right:8px;bottom:8px;width:340px}
+#dock{right:auto;width:560px}
+}
 #ambient{position:absolute;inset:0;z-index:1;pointer-events:none;background:transparent}
-#weatherbadge{position:absolute;top:calc(env(safe-area-inset-top) + 62px);right:8px;z-index:2;display:none;background:#000a;color:#fff;border-radius:10px;padding:6px 10px;font-size:13px;pointer-events:none}
-#problems{position:absolute;top:calc(env(safe-area-inset-top) + 62px);left:8px;right:130px;z-index:2;background:#000c;color:#fff;border-radius:10px;padding:6px 8px;font-size:13px;display:none;max-height:45vh;overflow:auto}
+#weatherbadge{position:absolute;top:calc(env(safe-area-inset-top) + 58px);left:8px;z-index:2;display:none;background:#000a;color:#fff;border-radius:10px;padding:6px 10px;font-size:13px;pointer-events:none}
+#problems{color:#fff;padding:6px 8px;font-size:13px;display:none}
 #problems summary{min-height:32px;line-height:32px;font-weight:600}
 #problems .prob{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid #fff3}
 #problems .dot{flex:none;width:12px;height:12px;border-radius:6px;margin-top:3px}
@@ -38,7 +71,7 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #problems .tag{font-style:normal;font-size:11px;padding:1px 5px;border-radius:6px}
 #problems .tag.measured{background:#2ecc71;color:#10202a}
 #problems .tag.assumed{background:#ff9f1a;color:#10202a}
-#flow{position:absolute;top:calc(env(safe-area-inset-top) + 110px);left:8px;right:8px;z-index:3;background:#000d;color:#fff;border-radius:10px;padding:6px 8px;font-size:13px;display:none;max-height:38vh;overflow:auto}
+#flow{color:#fff;padding:6px 8px;font-size:13px;display:none}
 #flow .frow{display:flex;gap:6px;margin-bottom:6px}
 #flow button,#flow select{flex:1;min-height:44px;font-size:14px;border-radius:10px;border:0;background:#3a4a6a;color:#fff;padding:0 8px}
 #flow select{background:#fff;color:#10202a}
@@ -56,7 +89,10 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #toolbar{background:#000c;border-radius:12px;padding:6px;color:#fff;font-size:14px;display:none}
 #toolbar .row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
 #toolbar .row:last-child{margin-bottom:0}
-#toolbar button{flex:1;min-height:44px;min-width:44px;font-size:14px;border-radius:10px;border:0;background:#3a4a6a;color:#fff}
+#toolbar button{flex:1;min-height:44px;min-width:0;padding:0 4px;font-size:13px;border-radius:10px;border:0;background:#3a4a6a;color:#fff}
+#toolbar #scenario{flex:1.4}
+#toolbar #scenmenu{display:none}
+#toolbar #scenmenu.open{display:flex}
 #toolbar button.on{background:#ff9f1a;color:#10202a}
 #toolbar button:disabled{opacity:.4}
 #sheet{background:#1d2840;border-radius:10px;padding:8px;margin-bottom:6px}
@@ -72,12 +108,24 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 <button id="go">Go</button>
 <button id="loc" aria-label="Use my location">&#9678;</button>
 <button id="import">Import</button>
+<button id="insights" aria-label="Insights panel">Insights<i class="nd"></i></button>
 </div>
 <div id="results" hidden></div>
 <div id="ambient"></div>
 <div id="weatherbadge"></div>
+<div id="panel" data-tab="flow">
+<div id="panelhead">
+<span id="panelgrip"></span>
+<button data-tab="flow">Traffic flow<i class="nd"></i></button>
+<button data-tab="problems">Problems<i class="nd"></i></button>
+<button id="panelclose" aria-label="Close panel">&times;</button>
+</div>
+<div id="panelbody">
+<div id="panelempty"></div>
 <div id="problems"></div>
 <div id="flow"></div>
+</div>
+</div>
 <div id="dock">
 <div id="controls"></div>
 <div id="toolbar"></div>

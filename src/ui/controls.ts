@@ -23,16 +23,21 @@ export type CrashAction = 'tdot' | 'file' | 'markers' | 'clear';
 const SPEEDS = [1, 2, 4, 8, 16, 32];
 
 /** Control settings that survive a sim rebuild (for example after an edit). */
-export interface ControlState { paused: boolean; speedIndex: number; level: number; mode: OverlayMode; showVehicles: boolean; showCounts: boolean; showCrashes: boolean; showCrashMarkers: boolean; crashScaleIndex: number; showEnv: boolean; clockHour: number; scenarioHour: number; weather: Weather | 'auto'; timeVolume: boolean; riskEffects: boolean }
-export const initialControlState = (): ControlState => ({ paused: true, speedIndex: 0, level: 1, mode: 'congestion', showVehicles: true, showCounts: false, showCrashes: false, showCrashMarkers: true, crashScaleIndex: 0, showEnv: false, clockHour: 12, scenarioHour: 12, weather: 'clear', timeVolume: false, riskEffects: true });
+export interface ControlState { paused: boolean; speedIndex: number; level: number; mode: OverlayMode; showVehicles: boolean; showCounts: boolean; showCrashes: boolean; showCrashMarkers: boolean; crashScaleIndex: number; showEnv: boolean; showMore: boolean; clockHour: number; scenarioHour: number; weather: Weather | 'auto'; timeVolume: boolean; riskEffects: boolean }
+export const initialControlState = (): ControlState => ({ paused: true, speedIndex: 0, level: 1, mode: 'congestion', showVehicles: true, showCounts: false, showCrashes: false, showCrashMarkers: true, crashScaleIndex: 0, showEnv: false, showMore: false, clockHour: 12, scenarioHour: 12, weather: 'clear', timeVolume: false, riskEffects: true });
 
 /** Touch-friendly simulation control panel and stats readout. */
 export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers, st: ControlState = initialControlState()): { updateStats(): void } {
   root.innerHTML = `
-    <div class="row">
+    <div class="row transport">
       <button id="play" aria-label="Play or pause">&#9654;</button>
       <button id="speed" aria-label="Simulation speed">1x</button>
       <button id="reset" aria-label="Reset">&#8634;</button>
+      <button id="layers" aria-label="Layers and settings">Layers</button>
+    </div>
+    <div id="stats" class="stats"></div>
+    <div id="more">
+    <div class="row">
       <button id="overlay" aria-label="Overlay">Congestion</button>
       <button id="veh" aria-label="Toggle vehicles">Cars</button>
       <button id="counts" aria-label="Traffic counts">Counts</button>
@@ -67,11 +72,16 @@ export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers, st
       <button data-crashes="clear">Clear</button>
     </div>
     <label class="row">Traffic <input id="level" type="range" min="0" max="3" step="0.1" value="1" /><span id="levelv">1.0x</span></label>
-    <div id="stats" class="stats"></div>`;
+    <div id="stats2" class="stats"></div>
+    </div>`;
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>('#' + id)!;
   const play = $('play'), speed = $('speed'), overlay = $('overlay'), veh = $('veh');
   const level = $<HTMLInputElement>('level');
   const clockEl = $<HTMLInputElement>('clock'), weatherEl = $<HTMLSelectElement>('weather');
+  const more = $('more'), layers = $('layers');
+  const syncMore = () => { more.classList.toggle('open', st.showMore); layers.classList.toggle('on', st.showMore); };
+  syncMore();
+  layers.addEventListener('click', () => { st.showMore = !st.showMore; syncMore(); });
   const envRow = $('envrow'), timeVol = $('timevol'), risk = $('risk');
 
   const syncPlay = () => { play.innerHTML = sim.paused ? '&#9654;' : '&#10074;&#10074;'; };
@@ -156,12 +166,11 @@ export function initControls(root: HTMLElement, sim: Sim, h: ControlHandlers, st
       if (document.activeElement !== clockEl) clockEl.value = String(Math.floor(hour * 4) / 4);
     }
     const s = sim.stats();
-    $('stats').innerHTML =
-      `<span>Vehicles ${s.vehicles}</span><span>Avg ${s.avgSpeedKmh.toFixed(0)} km/h</span>` +
-      `<span>Delay ${s.avgDelay.toFixed(0)} s</span><span>Trips ${s.completed}</span>`;
+    $('stats').innerHTML = `<span>Vehicles ${s.vehicles}</span><span>Avg ${s.avgSpeedKmh.toFixed(0)} km/h</span><span>Delay ${s.avgDelay.toFixed(0)} s</span>`;
+    $('stats2').innerHTML = `<span>Trips ${s.completed}</span>`;
     if (sim.crashModel) {
       const lines = crashStatsText(sim.crashStats(), h.crashesPerYear?.() ?? null, sim.crashFrequency);
-      $('stats').innerHTML += lines.map((l) => `<span>${l}</span>`).join('');
+      $('stats2').innerHTML += lines.map((l) => `<span>${l}</span>`).join('');
     }
   }
   updateStats();

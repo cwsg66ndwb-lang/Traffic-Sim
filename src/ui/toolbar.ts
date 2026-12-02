@@ -24,14 +24,15 @@ const EMPTY = { type: 'FeatureCollection' as const, features: [] as any[] };
 export function initToolbar(root: HTMLElement, map: MapLibreMap, editor: Editor, h: ToolbarHandlers): () => void {
   root.innerHTML = `
     <div id="sheet" hidden></div>
+    <div class="row" id="scenmenu">
+      <button id="baseline">Baseline</button><button id="compare">Compare</button>
+      <button id="export">Export</button><button id="importjson">Load</button>
+    </div>
     <div class="row" id="modes">
       <button data-mode="pan">Pan</button><button data-mode="road">Road</button>
       <button data-mode="select">Select</button><button data-mode="junction">Junction</button>
-    </div>
-    <div class="row" id="actions">
-      <button id="undo">Undo</button><button id="redo">Redo</button>
-      <button id="baseline">Baseline</button><button id="compare">Compare</button>
-      <button id="export">Export</button><button id="importjson">Load</button>
+      <button id="undo" aria-label="Undo">Undo</button><button id="redo" aria-label="Redo">Redo</button>
+      <button id="scenario" aria-label="Scenario menu">Scenario</button>
     </div>`;
   root.style.display = 'block';
   const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
@@ -162,10 +163,14 @@ export function initToolbar(root: HTMLElement, map: MapLibreMap, editor: Editor,
   root.querySelectorAll<HTMLButtonElement>('#modes button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode as Mode)));
   $('#undo').addEventListener('click', () => { if (editor.undo()) changed(); });
   $('#redo').addEventListener('click', () => { if (editor.redo()) changed(); });
-  $('#baseline').addEventListener('click', () => h.onBaseline());
-  $('#compare').addEventListener('click', () => h.onCompare());
-  $('#export').addEventListener('click', () => h.onExport());
-  $('#importjson').addEventListener('click', () => h.onImportFile());
+  const scenMenu = $('#scenmenu'), scenBtn = $('#scenario');
+  const toggleScen = (on: boolean) => { scenMenu.classList.toggle('open', on); scenBtn.classList.toggle('on', on); };
+  scenBtn.addEventListener('click', () => toggleScen(!scenMenu.classList.contains('open')));
+  const scen = (id: string, fn: () => void) => $(id).addEventListener('click', () => { toggleScen(false); fn(); });
+  scen('#baseline', () => h.onBaseline());
+  scen('#compare', () => h.onCompare());
+  scen('#export', () => h.onExport());
+  scen('#importjson', () => h.onImportFile());
 
   const onTap = (ev: MapMouseEvent) => {
     if (mode === 'pan') return;
