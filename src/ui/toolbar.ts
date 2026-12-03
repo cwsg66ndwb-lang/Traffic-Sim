@@ -1,6 +1,6 @@
 import { Marker, type Map as MapLibreMap, type GeoJSONSource, type MapMouseEvent } from 'maplibre-gl';
 import type { LngLat } from '../data/network';
-import { SNAP_EDGE_M, SNAP_NODE_M, nearestEdge, nearestNode, snapPoint, type ControlKind, type Editor, type SnapResult } from '../edit/editor';
+import { SNAP_EDGE_M, SNAP_NODE_M, nearestEdge, nearestNode, previewSectionDelete, snapPoint, type ControlKind, type Editor, type SnapResult } from '../edit/editor';
 import { addedText, connectWarning, finishLabel, isConnected, roadGuideText, type SnapKind } from './roadguide';
 
 export type Mode = 'pan' | 'road' | 'select' | 'junction';
@@ -50,6 +50,8 @@ export function initToolbar(root: HTMLElement, map: MapLibreMap, editor: Editor,
   const road = { lanes: 1, speed: 40, oneway: false, cls: 0 };
   let selEdge: number | null = null;
   let selNode: number | null = null;
+  let stubsOn = true;
+  let wholeOpen = false;
 
   if (!map.getSource('draft')) {
     map.addSource('draft', { type: 'geojson', data: EMPTY });
@@ -82,8 +84,8 @@ export function initToolbar(root: HTMLElement, map: MapLibreMap, editor: Editor,
     }
     if (mode !== 'road' || !draft.length) { if (startMarkerOn) { startMarker.remove(); startMarkerOn = false; } }
     if (selEdge !== null && net.edges[selEdge]) {
-      const w = net.edges[selEdge].wayId;
-      for (const e of net.edges) if (e.wayId === w) feats.push({ type: 'Feature', properties: { role: 'draft' }, geometry: { type: 'LineString', coordinates: e.geometry } });
+      const ids = new Set(previewSectionDelete(net, selEdge)?.section.edgeIds);
+      for (const e of net.edges) if (ids.has(e.id)) feats.push({ type: 'Feature', properties: { role: 'draft' }, geometry: { type: 'LineString', coordinates: e.geometry } });
     }
     const n = selNode !== null ? net.nodes.get(selNode) : undefined;
     if (n) feats.push({ type: 'Feature', properties: { role: 'draft', c: 'o' }, geometry: { type: 'Point', coordinates: [n.lng, n.lat] } });
@@ -139,12 +141,19 @@ export function initToolbar(root: HTMLElement, map: MapLibreMap, editor: Editor,
         `<button data-a="cancel">Cancel</button></div>`;
     } else if (mode === 'select') {
       const e = selEdge !== null ? net.edges[selEdge] : undefined;
-      html = e
-        ? `<div class="title">${e.highway} road, way ${e.wayId}</div>` +
-          stepper('Lanes', String(e.lanes), 'rlanes-', 'rlanes+') +
-          stepper('Speed km/h', String(e.speedLimit), 'rspeed-', 'rspeed+') +
-          `<div class="row">${btn('delete', 'Delete road')}</div>`
-        : `<div class="title">Tap a road to select it</div>`;
+      const pv = e && selEdge !== null ? previewSectionDelete(net, selEdge) : null;
+      if (e && pv) {
+        const sec = pv.section, len = `${Math.round(sec.lengthM)} m`;
+        html = `<div class="title">${e.highway} road, ${len}, ${sec.lanes} lane${sec.lanes > 1 ? 's' : ''}</div>` +
+          `<div class="row">${btn('delsec', `Delete this section<br><small>Between two intersections, ${len}</small>`)}</div>`;
+        if (pv.stubCount) html += `<div class="row">${btn('stubs', `${stubsOn ? '&#10003; ' : ''}Also remove ${pv.stubCount} leftover dead-end bit${pv.stubCount > 1 ? 's' : ''} (${Math.round(pv.stubLengthM)} m)`, stubsOn)}</div>`;
+        if (pv.splitsNetwork) html += `<div class="warn">This leaves part of the map cut off.</div>`;
+        if (pv.keptDeadEnds.length) html += `<div class="hint">A longer dead-end road (${Math.round(Math.max(...pv.keptDeadEnds.map((k) => k.lengthM)))} m) would remain, so it is kept.</div>`;
+        html += `<details id="wholeopts"${wholeOpen ? ' open' : ''}><summary>Whole road options</summary>` +
+          stepper('Lanes (whole road)', String(e.lanes), 'rlanes-', 'rlanes+') +
+          stepper('Speed km/h (whole road)', String(e.speedLimit), 'rspeed-', 'rspeed+') +
+          `<div class="row">${btn('delete', 'Delete whole road (all of way ' + e.wayId + ')')}</div></details>`;
+      } else html = (note ? `<div class="note">${note}</div>` : '') + `<div class="title">Tap a road to select it</div>`;
     } else if (mode === 'junction') {
       const n = selNode !== null ? net.nodes.get(selNode) : undefined;
       if (n) {
@@ -212,9 +221,19 @@ export function initToolbar(root: HTMLElement, map: MapLibreMap, editor: Editor,
         renderSheet();
         return;
       }
+    } else if (a === 'stubs') stubsOn = !stubsOn;
+    else if (a === 'delsec') {
+      const pv = selEdge !== null ? previewSectionDelete(editor.net, selEdge) : null;
+      if (pv) {
+        const stubs = stubsOn && pv.stubCount > 0;
+        editor.apply({ type: 'deleteSection', edgeIds: pv.section.edgeIds, pruneStubs: stubsOn });
+        note = stubs ? `Removed the section and ${pv.stubCount} leftover dead-end bit${pv.stubCount > 1 ? 's' : ''}.` : 'Removed the section.';
+        changed();
+        return;
+      }
     } else if (a === 'delete') {
       const e = wayEdge();
-      if (e) { editor.apply({ type: 'deleteRoad', wayId: e.wayId }); changed(); return; }
+      if (e) { editor.apply({ type: 'deleteRoad', wayId: e.wayId }); note = 'Removed the whole road.'; changed(); return; }
     } else if (a.startsWith('ctl:') && selNode !== null) {
       editor.apply({ type: 'setControl', nodeId: selNode, control: a.slice(4) as ControlKind });
       h.onChange(); renderSheet();
@@ -227,8 +246,8 @@ export function initToolbar(root: HTMLElement, map: MapLibreMap, editor: Editor,
   });
 
   root.querySelectorAll<HTMLButtonElement>('#modes button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode as Mode)));
-  $('#undo').addEventListener('click', () => { if (editor.undo()) changed(); });
-  $('#redo').addEventListener('click', () => { if (editor.redo()) changed(); });
+  $('#undo').addEventListener('click', () => { if (editor.undo()) { note = ''; changed(); } });
+  $('#redo').addEventListener('click', () => { if (editor.redo()) { note = ''; changed(); } });
   const scenMenu = $('#scenmenu'), scenBtn = $('#scenario');
   const toggleScen = (on: boolean) => { scenMenu.classList.toggle('open', on); scenBtn.classList.toggle('on', on); };
   scenBtn.addEventListener('click', () => toggleScen(!scenMenu.classList.contains('open')));
@@ -253,7 +272,7 @@ export function initToolbar(root: HTMLElement, map: MapLibreMap, editor: Editor,
     if (ev.key === 'Escape') { draft = []; kinds = []; cursor = null; renderSheet(); }
     else if (ev.key === 'Enter' && draft.length >= 2) sheet.querySelector<HTMLButtonElement>('[data-a=done]')?.click();
   };
-  sheet.addEventListener('toggle', (ev) => { const t = ev.target as HTMLElement; if (t.id === 'roadopts') optsOpen = (t as HTMLDetailsElement).open; }, true);
+  sheet.addEventListener('toggle', (ev) => { const t = ev.target as HTMLElement; if (t.id === 'roadopts') optsOpen = (t as HTMLDetailsElement).open; else if (t.id === 'wholeopts') wholeOpen = (t as HTMLDetailsElement).open; }, true);
   document.addEventListener('keydown', onKey);
   map.on('mousemove', onMove);
   map.on('mouseout', onLeave);
@@ -274,6 +293,7 @@ export function initToolbar(root: HTMLElement, map: MapLibreMap, editor: Editor,
     } else if (mode === 'select') {
       const hit = nearestEdge(editor.net, p, m);
       selEdge = hit ? hit.index : null;
+      note = '';
     } else {
       const n = nearestNode(editor.net, p, m);
       selNode = n ? n.id : null;

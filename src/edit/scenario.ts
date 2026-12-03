@@ -110,6 +110,8 @@ export function validOp(o: any): boolean {
         typeof o.oneway === 'boolean' && typeof o.highway === 'string';
     case 'setRoad': return num(o.wayId) && optNum(o.lanes) && optNum(o.speed);
     case 'deleteRoad': return num(o.wayId);
+    case 'deleteSection': return Array.isArray(o.edgeIds) && o.edgeIds.length > 0 && o.edgeIds.every((x: unknown) => typeof x === 'string') &&
+      (o.pruneStubs === undefined || typeof o.pruneStubs === 'boolean');
     case 'setControl': return num(o.nodeId) && ['none', 'stop', 'signal', 'roundabout'].includes(o.control);
     case 'setTiming': return !!o.timing && num(o.timing.green) && num(o.timing.yellow) && num(o.timing.allRed) &&
       o.timing.green > 0 && o.timing.yellow >= 0 && o.timing.allRed >= 0;
@@ -117,7 +119,7 @@ export function validOp(o: any): boolean {
   return false;
 }
 
-const OP_TYPES = new Set(['addRoad', 'setRoad', 'deleteRoad', 'setControl', 'setTiming']);
+const OP_TYPES = new Set(['addRoad', 'setRoad', 'deleteRoad', 'deleteSection', 'setControl', 'setTiming']);
 
 /** Parse and validate scenario JSON (from storage or a user file). Returns null if invalid. */
 export function parseScenario(text: string): Scenario | null {
