@@ -34,6 +34,11 @@ export function flowCardLines(p: FlowPrediction | null): string[] {
   if (p.odPairs === 0) return ['No routable trips were found in this area, so nothing can be predicted.'];
   if (p.newEdges.length) {
     lines.push(`About ${f0(p.vehOnNew)} veh/h (${(p.shareOnNew * 100).toFixed(0)}% of trips) would use the new road.`);
+  } else if (p.removedEdges.length) {
+    const carried = Math.max(0, ...p.removedEdges.map((id) => p.flowBefore[id] ?? 0));
+    lines.push(Math.round(carried) > 0
+      ? `This edit removes road. Before, it carried up to ${f0(carried)} veh/h in one direction, which now has to reroute.`
+      : 'This edit removes road. No sampled trips used it, so no traffic has to reroute.');
   } else {
     lines.push('This edit adds no new road segment.');
   }

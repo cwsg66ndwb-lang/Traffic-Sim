@@ -147,7 +147,9 @@ function refreshCost(): void {
   const fresh = corridor && corridor.sig === sig ? corridor.data : null;
   const est = estimateScenario(editor.baseNet, editor.net, fresh, costPanel.units(), { log: editor.log });
   const status: StructureStatus = costBusy ? 'busy' : !polylines.length ? 'none' : fresh ? 'checked' : costError ? 'error' : corridor ? 'stale' : 'unchecked';
-  costPanel.show(est, { status, message: status === 'error' ? costError : costMessage, canCheck: polylines.length > 0 });
+  // A failed recheck of unchanged roads keeps the previous result, so say so instead of hiding the failure.
+  const message = status === 'error' ? costError : status === 'checked' && costError ? `Recheck failed (${costError}), showing the previous result.` : costMessage;
+  costPanel.show(est, { status, message, canCheck: polylines.length > 0 });
 }
 
 function checkStructures(): void {
@@ -168,6 +170,7 @@ function checkStructures(): void {
   }).catch((e) => {
     if (ctl.signal.aborted) return;
     costError = (e as Error).message;
+    costMessage = '';
   }).finally(() => {
     if (costAbort !== ctl) return;
     costBusy = false;
