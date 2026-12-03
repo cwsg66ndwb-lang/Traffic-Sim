@@ -23,13 +23,16 @@ npm run preview  # serve the production build locally
 
 ## Use
 
-1. The first time you open the app a short help overlay explains the steps (import, play, build roads, Insights). Tap **?** in the top bar to reopen it.
+1. The first time you open the app a short help overlay explains the steps (import, play, build roads, remove a road, Insights). Tap **?** in the top bar to reopen it.
 2. The map opens on Lebanon, Tennessee (Wilson County). Search for another town if you like, and zoom to a neighborhood (a few square kilometers works best, since the whole area is simulated on the phone).
 3. Tap **Import** to download roads for the visible map area.
 4. The bottom panel has the play button, speed and live stats. **Layers** opens the overlay choice (Congestion, Cars, Counts, Crashes, Time) and the traffic level. Tennessee only: **Counts** loads TDOT AADT and **Calibrate** tunes demand to it, **Crashes** loads historical crashes and turns on simulated crashes (see Crashes below).
-5. **Insights** (top bar) opens a side panel on desktop and a bottom sheet on phones, with the traffic flow prediction and the problem intersections.
+5. **Insights** (top bar) opens a side panel on desktop and a bottom sheet on phones, with the traffic flow prediction, the problem intersections and a rough **Cost** estimate (see Cost estimator below).
 6. The toolbar is one row: **Pan**, **Road**, **Select**, **Junction**, **Undo**, **Redo** and **Scenario**. The Scenario menu holds **Baseline**, **Compare**, **Export** and **Load**.
-   - **Select**: tap a road to highlight the section between two intersections, then **Delete this section** removes just that stretch (undo restores it). Short leftover dead-end bits are removed with it by default; longer dead ends are kept. Under *Whole road options* you can change lanes and speed or **Delete whole road**, which act on the entire OSM way.
+   - **Select**: tap a road to highlight the section between two intersections (orange on the map, with its length in the sheet), then **Delete this section** removes just that stretch. This is how you remove the old piece of road after drawing a realignment. A section ends at the nearest intersection, dead end, signal, stop or roundabout in each direction, so the rest of the same OSM way stays.
+     - Leftover stubs: if deleting leaves short dead-end bits (up to 150 m) that only led to the deleted section, the sheet offers **Also remove N leftover dead-end bits**, switched on by default. Tap it to keep them. Longer dead ends are kept, and the sheet says so. If the deletion cuts part of the map off, the sheet warns before you delete.
+     - Undo and redo: a section delete is one step in the edit log, so **Undo** restores the section and any stubs removed with it, and **Redo** removes them again. Section deletes are saved with the scenario and in Export and Load like any other edit.
+     - *Whole road options* (collapsed) changes lanes and speed or runs **Delete whole road**. These act on the entire OSM way, which can be much longer than the highlighted section.
    - **Junction**: tap an intersection and choose None, Stop, Signal or Roundabout. For signals, adjust green and yellow time.
 7. **Baseline** runs a 5 minute headless simulation and stores its results. After editing, **Compare** runs the same scenario on the edited network and shows the change in average speed, total delay and completed trips. With crashes loaded it also shows the change in modeled crashes per year, simulated crash risk and crash-area delay.
 8. After each edit the **Predict traffic** card (Insights, Traffic flow) shows how traffic would reroute (see Flow prediction below).
@@ -39,6 +42,9 @@ npm run preview  # serve the production build locally
 ![Phone layout](docs/screenshots/after-mobile.png)
 ![Insights panel on desktop](docs/screenshots/after-desktop-insights.png)
 ![Insights sheet on a phone](docs/screenshots/after-mobile-insights.png)
+![Select a section to delete on desktop](docs/screenshots/delete-select-desktop.png)
+![Select a section to delete on a phone](docs/screenshots/delete-select-mobile.png)
+![After deleting a section, with the flow card](docs/screenshots/delete-after-desktop.png)
 
 ## Building roads
 
@@ -110,7 +116,7 @@ Every number is also listed with its measured or assumed tag in the app (Assumed
 
 ## Flow prediction
 
-After you add, connect, change or remove a road, the app predicts how traffic would reroute and draws it on the map. A card at the top of the screen says, for example, "About 310 veh/h (26% of trips) would use the new road", plus the time saved per trip, how many routes were diverted and how the busiest road changes. The **Predict traffic** button switches it on or off (default on, it clears the layer when off). The select beside it compares with the previous edit or with the original import. **Verify with simulation** runs the normal fixed-seed simulation on both networks and shows its change in average speed, total delay and trips next to the prediction. Both runs use the current junction timing.
+After you add, connect, change or remove a road, the app predicts how traffic would reroute and draws it on the map. A card in Insights (Traffic flow) says, for example, "About 310 veh/h (26% of trips) would use the new road" (or, for a pure removal, how much traffic the removed road carried that now has to reroute), plus the time saved per trip, how many routes were diverted and how the busiest road changes. The **Predict traffic** button switches it on or off (default on, it clears the layer when off). The select beside it compares with the previous edit or with the original import. **Verify with simulation** runs the normal fixed-seed simulation on both networks and shows its change in average speed, total delay and trips next to the prediction. Both runs use the current junction timing.
 
 **What is drawn.** Roads are coloured by the change in traffic: orange or red for more, blue for less. The width grows with the size of the change (veh/h), and changes under 1 percent of demand are hidden. New roads are a dashed bright cyan line. The largest diverted routes are drawn as wide translucent lines in distinct colours (listed under the card), each with a white dot at its start and a filled ring at its destination, and the old route as a grey dashed line. There are no text labels on the map, because the basemap has no font files.
 
@@ -126,6 +132,32 @@ After you add, connect, change or remove a road, the app predicts how traffic wo
 | Route choice | ASSUMED: everyone picks the fastest route for current times, no driver differences | |
 
 **Limitations.** The prediction is not the simulation. Trips start and end only at intersections that exist before the edit, so a new road's own end points, and a point where it joins the middle of an existing road, never generate or attract trips. When a new road joins the middle of an existing road, the halves of that road are matched back to it (same way, same direction, on the same line), so they are not counted as new roads. Their flow change is measured against the flow of the road they were cut from. There is no induced demand, so a better network never creates new trips and total demand stays the same. Signal delay, turning delay and intersection queues are not modelled, so a road feeding a congested junction looks better than it is. Pairs are sampled, so small flows are noisy, and a very small edit may show no change. Pairs that no network can route are skipped, as the simulation does, so on a fragmented import the predicted trips are the connected ones. Each pair is shown with its main route only (the one carrying most of its trips). Time saved is measured on pairs reachable in both networks. Vehicle hours saved sums over all assigned trips. The flow preview, card and map layer have not been exercised in a real browser, only through type checking, the build and unit tests of the pure logic (the map feature builder and card text).
+
+## Cost estimator
+
+The **Cost** tab in Insights gives a rough planning-level estimate of what the current edits would cost to build. It is not a quote. Every default unit cost is a placeholder assumption picked as a round number, not taken from any bid tab, DOT price list or other source. Replace them with your local DOT average unit prices (bid tabulations, for example TDOT) and local land costs before using a number for anything. The tab says this at the top.
+
+What it counts:
+
+- New road: lane-miles x cost per lane-mile for the road class (residential, tertiary, secondary, primary). Lanes are counted in both directions, so a two-way road with 1 lane each way is 2 lanes.
+- Intersection tie-ins: each point where a new road meets an existing road.
+- Traffic control added by the scenario: new stop control, signals and roundabouts.
+- Right-of-way land: length x (lanes x 3.65 m + 6 m) x cost per m2. Stretches within 10 m of an existing road are treated as using existing right-of-way and are not charged.
+- Structures, after you press **Check buildings, water and rail**: buildings within half the corridor width (acquisition and demolition each), culverts for streams, ditches and drains, bridge deck area for rivers (40 m span), canals (20 m) and water areas (crossed length, at least 20 m) with deck width lanes x 3.6 m + 3 m, and at-grade rail crossings.
+- Removed existing roads (section or whole road deletes): pavement removal per lane-mile.
+
+Total = subtotal x (1 + design %) x (1 + contingency %), with design, utilities and oversight at 20% and contingency at 30% by default. The tab also shows an assumed early-stage range of 30% below to 50% above the total, and the change in annual maintenance (added for new lane-miles, saved for removed ones). Removing road is costed as removal work plus a maintenance saving, never as negative construction cost.
+
+Structures come from a separate OpenStreetMap lookup through Overpass: buildings, waterways (river, stream, canal, drain, ditch), water areas (natural=water, reservoirs) and rail (rail, light rail, narrow gauge, tram) within 40 m of each new road. It uses the same mirrors and retry with backoff as Import and shows the retry progress. Until a check succeeds, or after the new roads change, the estimate excludes structures and says so. If the lookup fails, the estimate is still shown without structures and the button changes to **Retry structure check**.
+
+Unit costs are editable under *Unit costs (editable placeholders)*. Changes recompute the estimate at once and are saved in the browser. **Reset to defaults** restores the placeholders.
+
+Not costed: lane and speed changes made with Select, utility relocation, crossings of existing roads with no junction (the tab warns about them), tunnels, terrain, earthwork beyond the per-lane-mile figure, wetlands, soil, permits, traffic control during construction, inflation and financing. Lakes mapped as OSM relations are not fetched. Tunneled or culverted waterways and disused rail are ignored. The Cost tab was checked in headless Chromium at desktop and iPhone sizes with Overpass mocked, not against the live service.
+
+![Cost tab on desktop](docs/screenshots/cost-checked-desktop.png)
+![Cost tab on a phone](docs/screenshots/cost-checked-mobile.png)
+![Editable unit costs on a phone](docs/screenshots/cost-units-mobile.png)
+![Cost tab after a failed structure check](docs/screenshots/cost-error-mobile.png)
 
 ## Deploy as a static HTTPS site
 
@@ -170,7 +202,7 @@ The app then launches full screen with its own icon. Map tiles and live data sti
 - Most local-road values in the TDOT layer are estimates, not counts.
 - Count matching can miss roads whose OSM geometry is more than 25 m from the TDOT line.
 - Calibration only scales overall demand and per-intersection trip weights, and it fits volumes on measured roads only. On a small or disconnected import the simulated network can saturate before it reaches the counts, so the fit can stay loose.
-- The user interface has not yet been tested in a real browser. The simulation, loader and calibration code is covered by unit tests.
+- Most of the user interface has been checked only in headless Chromium with mocked data, not on a real iPhone. The simulation, loader, calibration and cost code is covered by unit tests.
 - Saved scenarios are an edit log applied to a fresh import. If OpenStreetMap data changes between imports of the same area, some edits may not line up.
 
 ## Roadmap
@@ -188,4 +220,5 @@ The app then launches full screen with its own icon. Map tiles and live data sti
 - `src/sim`: simulation core, count matching, calibration, crash risk model, incidents, time of day and weather environment (no DOM, unit tested)
 - `src/map`: MapLibre layers, crash markers and the vehicle canvas overlay
 - `src/edit`: edit commands with undo and redo, scenarios, compare
+- `src/cost`: rough planning-level cost estimate (placeholder unit costs, no DOM, unit tested)
 - `src/ui`: search, simulation controls and editing toolbar
