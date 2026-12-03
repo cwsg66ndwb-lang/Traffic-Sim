@@ -4,7 +4,8 @@ const STEPS = [
   ['Import roads', 'Zoom to a neighborhood and tap Import to load its roads from OpenStreetMap.'],
   ['Press play', 'Use the controls at the bottom to start the simulation and watch the traffic.'],
   ['Build with the Road tool', 'Tap Road, then tap points on the map and press Finish road.'],
-  ['Insights', 'Open Insights for the traffic flow prediction and problem intersections.'],
+  ['Remove a road', 'Tap Select, tap a road and press Delete this section to remove just the stretch between two intersections. Undo brings it back.'],
+  ['Insights', 'Open Insights for the traffic flow prediction, problem intersections and a rough Cost estimate of your edits.'],
 ];
 
 export const HELP_HTML = `<div id="helpcard" role="dialog" aria-modal="true" aria-labelledby="helptitle">

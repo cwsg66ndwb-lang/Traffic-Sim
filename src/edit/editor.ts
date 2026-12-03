@@ -7,12 +7,15 @@ export type EditOp =
   | { type: 'addRoad'; points: LngLat[]; lanes: number; speed: number; oneway: boolean; highway: string }
   | { type: 'setRoad'; wayId: number; lanes?: number; speed?: number }
   | { type: 'deleteRoad'; wayId: number }
+  | { type: 'deleteSection'; edgeIds: string[]; pruneStubs?: boolean }
   | { type: 'setControl'; nodeId: number; control: ControlKind }
   | { type: 'setTiming'; timing: SignalTiming };
 
 export const SNAP_NODE_M = 15;
 export const SNAP_EDGE_M = 12;
 export const MAX_LANES = 6;
+/** A dead-end fragment this short or shorter, left behind by a section delete, counts as an orphan stub. */
+export const STUB_MAX_M = 150;
 
 interface Counters { nextNode: number; nextWay: number }
 
@@ -104,6 +107,153 @@ function pruneNodes(net: Network): void {
   for (const id of [...net.nodes.keys()]) if (!used.has(id)) net.nodes.delete(id);
 }
 
+export interface RoadSection {
+  edgeIds: string[];
+  nodeIds: number[];
+  lengthM: number;
+  lanes: number;
+  highway: string;
+  wayIds: number[];
+  endNodes: [number, number];
+}
+
+type Adj = Map<number, Map<number, NetEdge[]>>;
+
+function buildAdj(net: Network, skip?: Set<string>): Adj {
+  const adj: Adj = new Map();
+  const put = (a: number, b: number, e: NetEdge) => {
+    let m = adj.get(a);
+    if (!m) adj.set(a, (m = new Map()));
+    const l = m.get(b);
+    if (l) l.push(e); else m.set(b, [e]);
+  };
+  for (const e of net.edges) {
+    if (skip?.has(e.id)) continue;
+    put(e.from, e.to, e); put(e.to, e.from, e);
+  }
+  return adj;
+}
+
+/** Every edge (both directions) joining consecutive nodes of the chain, without duplicates. */
+function chainEdges(adj: Adj, nodeIds: number[]): NetEdge[] {
+  const seen = new Set<string>(), out: NetEdge[] = [];
+  for (let i = 0; i + 1 < nodeIds.length; i++) {
+    for (const e of adj.get(nodeIds[i])?.get(nodeIds[i + 1]) ?? []) if (!seen.has(e.id)) { seen.add(e.id); out.push(e); }
+  }
+  return out;
+}
+
+const pairLength = (adj: Adj, a: number, b: number) => Math.max(0, ...(adj.get(a)?.get(b) ?? []).map((e) => e.length));
+
+/**
+ * The stretch of road containing an edge, running between intersections, controlled nodes,
+ * roundabouts or dead ends. It can span several OSM ways and nodes.
+ */
+export function roadSection(net: Network, edgeIndex: number): RoadSection | null {
+  const sel = net.edges[edgeIndex];
+  if (!sel) return null;
+  const adj = buildAdj(net);
+  const passes = (id: number) => {
+    const n = net.nodes.get(id);
+    return !!n && adj.get(id)?.size === 2 && n.control === 'none' && !n.roundabout;
+  };
+  const visited = new Set<number>([sel.from, sel.to]);
+  const walk = (start: number, prev: number): number[] => {
+    const out: number[] = [];
+    let cur = start, before = prev;
+    while (passes(cur)) {
+      const next = [...adj.get(cur)!.keys()].find((k) => k !== before);
+      if (next === undefined || visited.has(next)) break;
+      visited.add(next);
+      out.push(next);
+      before = cur; cur = next;
+    }
+    return out;
+  };
+  const fwd = walk(sel.to, sel.from);
+  const back = walk(sel.from, sel.to);
+  const nodeIds = [...back.reverse(), sel.from, sel.to, ...fwd];
+  const edges = chainEdges(adj, nodeIds);
+  let lengthM = 0;
+  for (let i = 0; i + 1 < nodeIds.length; i++) lengthM += pairLength(adj, nodeIds[i], nodeIds[i + 1]);
+  return {
+    edgeIds: edges.map((e) => e.id), nodeIds, lengthM, lanes: Math.max(...edges.map((e) => e.lanes)),
+    highway: sel.highway, wayIds: [...new Set(edges.map((e) => e.wayId))],
+    endNodes: [nodeIds[0], nodeIds[nodeIds.length - 1]],
+  };
+}
+
+export interface StubInfo { edgeIds: string[]; lengthM: number; count: number; kept: { nodeId: number; lengthM: number }[] }
+
+/**
+ * Dead-end fragments created by removing the given edges. From each end node that is left with a
+ * single neighbour, follow the chain to the next intersection. Chains up to STUB_MAX_M are stubs,
+ * longer ones are real dead-end roads and are only reported in `kept`.
+ */
+export function findStubs(net: Network, removedEdgeIds: Iterable<string>): StubInfo {
+  const removed = new Set(removedEdgeIds);
+  const adj = buildAdj(net, removed);
+  const ends = new Set<number>();
+  for (const e of net.edges) if (removed.has(e.id)) { ends.add(e.from); ends.add(e.to); }
+  const info: StubInfo = { edgeIds: [], lengthM: 0, count: 0, kept: [] };
+  const taken = new Set<string>();
+  for (const end of [...ends].sort((a, b) => a - b)) {
+    if (adj.get(end)?.size !== 1) continue;
+    const chain = [end];
+    const seen = new Set<number>(chain);
+    for (;;) {
+      const last = chain[chain.length - 1];
+      const nb = adj.get(last)!;
+      if (chain.length > 1 && nb.size !== 2) break;
+      const next = [...nb.keys()].find((k) => !seen.has(k));
+      if (next === undefined) break;
+      seen.add(next); chain.push(next);
+    }
+    let len = 0;
+    for (let i = 0; i + 1 < chain.length; i++) len += pairLength(adj, chain[i], chain[i + 1]);
+    if (len <= STUB_MAX_M) {
+      const es = chainEdges(adj, chain).filter((e) => !taken.has(e.id));
+      for (const e of es) { taken.add(e.id); info.edgeIds.push(e.id); }
+      info.lengthM += len; info.count++;
+    } else info.kept.push({ nodeId: end, lengthM: len });
+  }
+  return info;
+}
+
+function componentCount(adj: Adj): number {
+  const seen = new Set<number>();
+  let n = 0;
+  for (const start of adj.keys()) {
+    if (seen.has(start)) continue;
+    n++;
+    const stack = [start];
+    seen.add(start);
+    while (stack.length) for (const k of adj.get(stack.pop()!)!.keys()) if (!seen.has(k)) { seen.add(k); stack.push(k); }
+  }
+  return n;
+}
+
+export interface SectionPreview {
+  section: RoadSection;
+  stubEdgeIds: string[];
+  stubLengthM: number;
+  stubCount: number;
+  keptDeadEnds: { nodeId: number; lengthM: number }[];
+  /** True when deleting (with stubs) leaves more disconnected parts of the map than before. */
+  splitsNetwork: boolean;
+}
+
+export function previewSectionDelete(net: Network, edgeIndex: number): SectionPreview | null {
+  const section = roadSection(net, edgeIndex);
+  if (!section) return null;
+  const stubs = findStubs(net, section.edgeIds);
+  const gone = new Set([...section.edgeIds, ...stubs.edgeIds]);
+  return {
+    section, stubEdgeIds: stubs.edgeIds, stubLengthM: stubs.lengthM, stubCount: stubs.count, keptDeadEnds: stubs.kept,
+    splitsNetwork: componentCount(buildAdj(net, gone)) > componentCount(buildAdj(net)),
+  };
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Apply one edit to a network in place. Deterministic given the same counters. */
@@ -136,6 +286,13 @@ export function applyOp(net: Network, op: EditOp, c: Counters, state: { timing: 
       net.edges = net.edges.filter((e) => e.wayId !== op.wayId);
       pruneNodes(net);
       break;
+    case 'deleteSection': {
+      const gone = new Set(op.edgeIds);
+      if (op.pruneStubs) for (const id of findStubs(net, op.edgeIds).edgeIds) gone.add(id);
+      net.edges = net.edges.filter((e) => !gone.has(e.id));
+      pruneNodes(net);
+      break;
+    }
     case 'setControl': {
       const n = net.nodes.get(op.nodeId);
       if (!n) break;

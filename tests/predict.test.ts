@@ -241,6 +241,18 @@ describe('flow preview builders', () => {
     expect(g.deltas.features.some((f) => String(f.properties.id).startsWith('3:') && f.properties.sign === 'less')).toBe(true);
   });
 
+  it('says a pure removal removes road and how much traffic it carried', () => {
+    const cut = edit(before, { type: 'deleteRoad', wayId: 3 });
+    const pr = predictFlow(before, cut);
+    const peak = Math.max(...pr.removedEdges.map((id) => pr.flowBefore[id] ?? 0));
+    expect(peak).toBeGreaterThan(0);
+    const first = flowCardLines(pr)[0];
+    expect(first).toMatch(/^This edit removes road\./);
+    expect(first).toContain(`up to ${Math.round(peak).toLocaleString('en-US')} veh/h`);
+    const unused = { ...pr, flowBefore: {} };
+    expect(flowCardLines(unused)[0]).toBe('This edit removes road. No sampled trips used it, so no traffic has to reroute.');
+  });
+
   it('writes the result card and the assumptions with no em dashes', () => {
     const lines = flowCardLines(p);
     expect(lines[0]).toMatch(/^About \d[\d,]* veh\/h \(\d+% of trips\) would use the new road\./);

@@ -1,17 +1,18 @@
-/** Insights panel: tabbed container for the flow prediction (#flow) and problem intersections (#problems). */
-type Tab = 'flow' | 'problems';
+/** Insights panel: tabbed container for the flow prediction (#flow), problem intersections (#problems) and the rough cost estimate (#cost). */
+type Tab = 'flow' | 'problems' | 'cost';
 
 const EMPTY: Record<Tab, string> = {
   flow: 'Add or change a road to see how traffic would shift. Results appear here.',
   problems: 'Open Layers, tap Crashes, then Load TDOT crashes (or File) to rank problem intersections.',
+  cost: 'Import roads, then add a road, a signal or a roundabout, or delete a road, to see a rough cost estimate.',
 };
 
 export function initPanel(): { open(tab?: Tab): void; close(): void } {
   const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
   const panel = $('#panel'), toggle = $('#insights'), empty = $('#panelempty');
-  const roots: Record<Tab, HTMLElement> = { flow: $('#flow'), problems: $('#problems') };
-  const tabBtn: Record<Tab, HTMLElement> = { flow: $('#panel [data-tab=flow]'), problems: $('#panel [data-tab=problems]') };
-  const dots: Record<Tab, boolean> = { flow: false, problems: false };
+  const roots: Record<Tab, HTMLElement> = { flow: $('#flow'), problems: $('#problems'), cost: $('#cost') };
+  const tabBtn: Record<Tab, HTMLElement> = { flow: $('#panel [data-tab=flow]'), problems: $('#panel [data-tab=problems]'), cost: $('#panel [data-tab=cost]') };
+  const dots: Record<Tab, boolean> = { flow: false, problems: false, cost: false };
   let tab: Tab = 'flow';
   const isOpen = () => panel.classList.contains('open');
 
@@ -39,6 +40,7 @@ export function initPanel(): { open(tab?: Tab): void; close(): void } {
     if (v && !probVisible) mark('problems'); else render();
     probVisible = v;
   }).observe(roots.problems, { attributes: true, attributeFilter: ['style'] });
+  new MutationObserver(render).observe(roots.cost, { attributes: true, attributeFilter: ['style'] });
   new MutationObserver(render).observe(roots.flow, { attributes: true, attributeFilter: ['style'] });
 
   toggle.addEventListener('click', () => setOpen(!isOpen()));
