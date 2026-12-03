@@ -1,0 +1,13 @@
+{"elements":[
+{"type":"way","id":9001,"tags":{"building":"yes"},"geometry":[{"lat":39.99975,"lon":-75.00046},{"lat":39.99975,"lon":-75.00042},{"lat":39.9998,"lon":-75.00042},{"lat":39.9998,"lon":-75.00046},{"lat":39.99975,"lon":-75.00046}]},
+{"type":"way","id":9002,"tags":{"building":"house"},"geometry":[{"lat":40.003,"lon":-75.0004},{"lat":40.003,"lon":-75.00035},{"lat":40.00305,"lon":-75.00035},{"lat":40.00305,"lon":-75.0004},{"lat":40.003,"lon":-75.0004}]},
+{"type":"way","id":9101,"tags":{"waterway":"stream"},"geometry":[{"lat":40.0005,"lon":-75.0008},{"lat":40.0005,"lon":-75.0002}]},
+{"type":"way","id":9102,"tags":{"waterway":"river"},"geometry":[{"lat":40.0009,"lon":-75.0008},{"lat":40.0009,"lon":-75.0002}]},
+{"type":"way","id":9103,"tags":{"waterway":"stream","tunnel":"culvert"},"geometry":[{"lat":40.0002,"lon":-75.0008},{"lat":40.0002,"lon":-75.0002}]},
+{"type":"way","id":9201,"tags":{"natural":"water"},"geometry":[{"lat":40.0015,"lon":-75.0006},{"lat":40.0015,"lon":-75.0004},{"lat":40.0025,"lon":-75.0004},{"lat":40.0025,"lon":-75.0006},{"lat":40.0015,"lon":-75.0006}]},
+{"type":"way","id":9202,"tags":{"waterway":"stream"},"geometry":[{"lat":40.002,"lon":-75.00058},{"lat":40.002,"lon":-75.00042}]},
+{"type":"way","id":9301,"tags":{"railway":"rail"},"geometry":[{"lat":40.0035,"lon":-75.0006},{"lat":40.0035,"lon":-75.0002}]},
+{"type":"way","id":9302,"tags":{"railway":"rail","tunnel":"yes"},"geometry":[{"lat":40.0036,"lon":-75.0006},{"lat":40.0036,"lon":-75.0002}]},
+{"type":"way","id":9303,"tags":{"railway":"disused"},"geometry":[{"lat":40.0037,"lon":-75.0006},{"lat":40.0037,"lon":-75.0002}]},
+{"type":"way","id":9304,"tags":{"building":"yes"}}
+]}

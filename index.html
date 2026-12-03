@@ -38,7 +38,7 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #topbar #insights{background:#2d6cdf;color:#fff}
 #panel{display:none;position:absolute;z-index:3;background:#000d;color:#fff;border-radius:12px;flex-direction:column;overflow:hidden}
 #panel.open{display:flex}
-#panel[data-tab=flow] #problems,#panel[data-tab=problems] #flow{display:none!important}
+#panel:not([data-tab=flow]) #flow,#panel:not([data-tab=problems]) #problems,#panel:not([data-tab=cost]) #cost{display:none!important}
 #panelhead{display:flex;gap:6px;align-items:center;padding:6px;border-bottom:1px solid #fff3;position:relative}
 #panelhead button{min-height:40px;border-radius:10px;border:0;background:#3a4a6a;color:#fff;font-size:14px;padding:0 12px}
 #panelhead button.on{background:#2d6cdf}
@@ -73,6 +73,26 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 #problems .tag{font-style:normal;font-size:11px;padding:1px 5px;border-radius:6px}
 #problems .tag.measured{background:#2ecc71;color:#10202a}
 #problems .tag.assumed{background:#ff9f1a;color:#10202a}
+#cost{color:#fff;padding:6px 8px;font-size:13px;display:none}
+#cost #costbanner{background:#ff9f1a;color:#10202a;border-radius:8px;padding:6px 8px;margin-bottom:6px;font-size:14px}
+#cost .crow{display:flex;gap:6px;margin:6px 0}
+#cost button{flex:1;min-height:44px;font-size:14px;border-radius:10px;border:0;background:#3a4a6a;color:#fff;padding:0 8px}
+#cost button:disabled{opacity:.5}
+#cost #coststatus{padding:2px 0}
+#cost #coststatus.warn{color:#ffd27a}
+#cost #coststatus.ok{color:#8be28b}
+#cost #costtotal{font-size:22px;font-weight:700;margin-top:4px}
+#cost .muted,#cost small{color:#cfd6e4}
+#cost table{width:100%;border-collapse:collapse;margin:6px 0}
+#cost th,#cost td{padding:4px 3px;border-top:1px solid #fff3;vertical-align:top;text-align:left}
+#cost .r{text-align:right;white-space:nowrap}
+#cost td small{display:block}
+#cost tr.sub td{font-weight:700}
+#cost .crem{padding:2px 0}
+#cost .cwarn{margin-top:6px;padding:6px 8px;border-radius:8px;background:#5a3a10;color:#ffe0a8}
+#cost summary{min-height:44px;line-height:44px;font-weight:600}
+#cost label.cu{display:block;padding:6px 0;border-top:1px solid #fff3}
+#cost label.cu input{display:block;width:100%;box-sizing:border-box;min-height:44px;font-size:16px;margin:4px 0;border-radius:8px;border:0;padding:0 8px;background:#fff;color:#10202a}
 #flow{color:#fff;padding:6px 8px;font-size:13px;display:none}
 #flow .frow{display:flex;gap:6px;margin-bottom:6px}
 #flow button,#flow select{flex:1;min-height:44px;font-size:14px;border-radius:10px;border:0;background:#3a4a6a;color:#fff;padding:0 8px}
@@ -140,12 +160,14 @@ html,body{margin:0;height:100%;background:#182030;font-family:-apple-system,syst
 <span id="panelgrip"></span>
 <button data-tab="flow">Traffic flow<i class="nd"></i></button>
 <button data-tab="problems">Problems<i class="nd"></i></button>
+<button data-tab="cost">Cost<i class="nd"></i></button>
 <button id="panelclose" aria-label="Close panel">&times;</button>
 </div>
 <div id="panelbody">
 <div id="panelempty"></div>
 <div id="problems"></div>
 <div id="flow"></div>
+<div id="cost"></div>
 </div>
 </div>
 <div id="dock">

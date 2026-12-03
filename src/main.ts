@@ -25,6 +25,9 @@ import { predictFlow, LIVE_PREDICT, type FlowPrediction } from './sim/predict';
 import { FlowPreview } from './map/flowpreview';
 import { initPanel } from './ui/panel';
 import { initHelp } from './ui/help';
+import { initCostPanel, type StructureStatus } from './ui/costpanel';
+import { estimateScenario } from './cost/estimate';
+import { fetchCorridor, corridorPolylines, corridorSignature, type Corridor } from './data/corridor';
 import { initFlowPanel, initialFlowState, flowCardLines, verifyLine } from './ui/flowpanel';
 import {
   areaKey, compareRuns, formatDelta, loadScenario, parseScenario, runScenario, saveScenario, serializeScenario,
@@ -131,6 +134,47 @@ let destroyToolbar: (() => void) | null = null;
 
 // DOT counts state. Segments are kept as downloaded and re-matched on every startSim, since edge
 // ids change on edits. Calibration results (nodeBias keyed by node id) stay valid across edits.
+// Rough cost estimate (Cost tab). Structures come from a separate Overpass lookup, cached per set of new roads.
+let corridor: { sig: string; data: Corridor } | null = null;
+let costAbort: AbortController | undefined;
+let costBusy = false, costError = '', costMessage = '';
+const costPanel = initCostPanel(document.getElementById('cost')!, { onCheck: () => checkStructures(), onUnits: () => refreshCost() });
+
+function refreshCost(): void {
+  if (!editor) { costPanel.hide(); return; }
+  const polylines = corridorPolylines(editor.log);
+  const sig = corridorSignature(polylines);
+  const fresh = corridor && corridor.sig === sig ? corridor.data : null;
+  const est = estimateScenario(editor.baseNet, editor.net, fresh, costPanel.units(), { log: editor.log });
+  const status: StructureStatus = costBusy ? 'busy' : !polylines.length ? 'none' : fresh ? 'checked' : costError ? 'error' : corridor ? 'stale' : 'unchecked';
+  costPanel.show(est, { status, message: status === 'error' ? costError : costMessage, canCheck: polylines.length > 0 });
+}
+
+function checkStructures(): void {
+  if (!editor || costBusy) return;
+  const polylines = corridorPolylines(editor.log);
+  if (!polylines.length) return;
+  const sig = corridorSignature(polylines);
+  costAbort?.abort();
+  const ctl = costAbort = new AbortController();
+  costBusy = true; costError = ''; costMessage = '';
+  refreshCost();
+  fetchCorridor(polylines, ctl.signal, {
+    onRetry: (r) => { costMessage = `Map data service busy, retrying (try ${r.attempt} of ${r.attempts}).`; refreshCost(); },
+  }).then((data) => {
+    if (ctl.signal.aborted) return;
+    corridor = { sig, data };
+    costMessage = '';
+  }).catch((e) => {
+    if (ctl.signal.aborted) return;
+    costError = (e as Error).message;
+  }).finally(() => {
+    if (costAbort !== ctl) return;
+    costBusy = false;
+    refreshCost();
+  });
+}
+
 let importBBox: BBox | null = null;
 let countSegments: CountSegment[] | null = null;
 let countsMatch: { measured: Record<string, number>; aadt: Record<string, number>; nMeasured: number; nMatched: number; nEstimated: number } | null = null;
@@ -245,6 +289,7 @@ function applyEdits(): void {
   startSim(editor.net);
   persist();
   schedulePrediction();
+  refreshCost();
   if (crashData) { const note = describeEditEffects(editor.baseNet, editor.net); if (note) setStatus(note); }
 }
 
@@ -426,6 +471,7 @@ function startEditing(net: Network, bbox: ReturnType<typeof getBBox>): void {
   clearTimeout(flowTimer); flowLayer.clear(); lastFlow = null;
   flowPanel.setResult(flowCardLines(null), 0);
   if (restored?.ops.length) schedulePrediction();
+  refreshCost();
   destroyToolbar = initToolbar(document.getElementById('toolbar')!, map, editor, {
     onChange: applyEdits,
     onBaseline: () => runAsync('Running baseline...', () => {
@@ -462,6 +508,7 @@ document.getElementById('import')!.addEventListener('click', async () => {
     const net = buildNetwork(data);
     const draw = () => {
       importBBox = bbox;
+      costAbort?.abort(); costBusy = false; costError = ''; costMessage = ''; corridor = null;
       countsAbort?.abort();
       crashAbort?.abort();
       crashData = null; crashCache = null; crashMarkers.clear();
